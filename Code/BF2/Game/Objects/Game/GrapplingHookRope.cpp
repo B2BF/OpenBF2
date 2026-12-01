@@ -261,8 +261,8 @@ void GrapplingHookRope::initialize()
 
     grapplingHookRopeMap.insert(std::make_pair(m_networkableId, this));
 
-    _float164 = m_ropeTemplate->_float174;
-    _dword168 = m_ropeTemplate->_dword178;
+    _float164 = m_ropeTemplate->m_maxRopeLength;
+    _dword168 = m_ropeTemplate->m_numberOfLinks;
     _dword170 = static_cast<int>(static_cast<float>(_dword168) * 0.8f);
     m_ropeLinks.clear();
     _dword16C = _dword168 + 1;
