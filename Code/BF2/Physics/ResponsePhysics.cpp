@@ -1704,6 +1704,10 @@ void ResponsePhysics::checkObjectVsObject(IObject* object, IObject* other, float
                 if (!collisionFound)
                     continue;
 
+                // Tree contacts push only horizontally: a ray entering the box's top or bottom
+                // face flattens to the zero normal. The |normal.y| > 0.9 arm retail runs under
+                // g_drawCollisionLines builds a vector it never stores.
+                normal.y = 0.0f;
                 collisionNormalize(normal);
                 normal.x = -normal.x;
                 normal.y = -normal.y;
