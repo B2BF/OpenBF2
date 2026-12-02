@@ -2,6 +2,7 @@
 
 #include "../IGame.h"                            // game->queryInterface(IID_IGameServer)
 #include "../GameLogic/SquadManager/ISquadManager.h" // typed SquadManager +0x30 dispatch
+#include "SquadEventTeam.h"
 #include "../../Core/Ids.h"                      // IID_IGameServer
 #include "../../IO/BitStream.h"                  // readBits / writeBits
 
@@ -37,14 +38,14 @@ void JoinSquadEvent::executeClient()
 {
 }
 
-// Joins the transport sender to a squad, ignoring the packet's player ID.
-// Returns false when the game does not expose IGameServer.
+// Joins the transport sender to a squad, ignoring the packet's player ID. A team the sender is
+// not on is ignored (see SquadEventTeam.h). Returns false when the game does not expose IGameServer.
 bool JoinSquadEvent::executeServer(int connectionId)
 {
     if (!game->queryInterface(IID_IGameServer))
         return false;
 
-    if (squadManager)
+    if (squadManager && isSenderOnTeam(connectionId, m_team))
         static_cast<ISquadManager*>(squadManager)->addToSquad(
             m_team, m_squadId, connectionId);                                  // +0x30
 
