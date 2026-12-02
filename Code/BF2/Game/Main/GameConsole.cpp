@@ -134,14 +134,39 @@ BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(sayAll, gameSayAll, queryGameServer() != 0,
 BF2_CONSOLE_METHOD_2_STATIC_ACTIVE(sayTeam, gameSayTeam, queryGameServer() != 0,
                                    int, std::string, kGameConsoleTag)
 
-// squadManager.listSquads returns one "id:N <name> is private./public." line per squad of the team.
-// Available while a game exists. The SquadManager object's other retail methods (joinSquad,
-// leaveSquad, makeMeCommander, popNextCommanderApplicant, changeSquadName, listSquadMembers) are
-// not bound yet.
+// The SquadManager console object forwards to the Game's squad methods and is available while a
+// game exists. listSquadMembers and listSquads return one "id:N ..." line per player or squad.
 BF2_CONSOLE_OBJECT("SquadManager", 2, 0)
 namespace {
+void squadManagerJoinSquad(int squad) { ::dice::hfe::game->joinSquad(squad); }
+void squadManagerLeaveSquad(int squad) { ::dice::hfe::game->leaveSquad(squad); }
+void squadManagerMakeMeCommander() { ::dice::hfe::game->makeMeCommander(); }
+void squadManagerPopNextCommanderApplicant(int team)
+{
+    ::dice::hfe::game->popNextCommanderApplicant(team);
+}
+void squadManagerChangeSquadName(const std::string& name, bool local)
+{
+    ::dice::hfe::game->changeSquadName(name, local);
+}
+std::string squadManagerListSquadMembers(int team, int squad)
+{
+    return ::dice::hfe::game->listSquadMembers(team, squad);
+}
 std::string squadManagerListSquads(int team) { return ::dice::hfe::game->listSquads(team); }
 } // namespace
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(joinSquad, squadManagerJoinSquad, ::dice::hfe::game != 0,
+                                   int, kGameConsoleTag)
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(leaveSquad, squadManagerLeaveSquad, ::dice::hfe::game != 0,
+                                   int, kGameConsoleTag)
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(makeMeCommander, squadManagerMakeMeCommander,
+                                   ::dice::hfe::game != 0, kGameConsoleTag)
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(popNextCommanderApplicant, squadManagerPopNextCommanderApplicant,
+                                   ::dice::hfe::game != 0, int, kGameConsoleTag)
+BF2_CONSOLE_METHOD_2_STATIC_ACTIVE(changeSquadName, squadManagerChangeSquadName,
+                                   ::dice::hfe::game != 0, std::string, bool, kGameConsoleTag)
+BF2_CONSOLE_METHOD_2_RET_ACTIVE(listSquadMembers, squadManagerListSquadMembers, std::string,
+                                ::dice::hfe::game != 0, int, int, kGameConsoleTag)
 BF2_CONSOLE_METHOD_1_RET_ACTIVE(listSquads, squadManagerListSquads, std::string,
                                 ::dice::hfe::game != 0, int, kGameConsoleTag)
 
