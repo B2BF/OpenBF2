@@ -234,6 +234,18 @@ void objTemplSetGearChangeTime(float value)
 {
     VehicleTemplateConsoleAccess::setGearChangeTime(activeEngine(), value);
 }
+
+// Retail clamps to 1..5: ELF ConsoleClass60::executeObjectMethod (0xA5D350), PE 0x51CA40. The
+// gear count sizes EngineNetworkable's gear field, so an unclamped count above 5 desyncs retail
+// clients.
+void objTemplSetNumberOfGears(int value)
+{
+    if (value <= 0)
+        value = 1;
+    else if (value >= 6)
+        value = 5;
+    activeEngine()->m_numberOfGears = value;
+}
 float objTemplGetTrackTurnAcceleration()
 {
     return VehicleTemplateConsoleAccess::getTrackTurnAcceleration(activeEngine());
@@ -306,8 +318,11 @@ BF2_CONSOLE_FIELD(fixAxisSpring, bool, activeSpring(), m_fixAxisSpring, kObjTemp
 // OverTimeDistributions (EngineTemplate.h +0x3C8/+0x3CC/+0x3D0, names proven by the engine
 // objects that consume them: getGearRatio walks curveB over g / numberOfGears, getCurrentRatio =
 // 3.5 * differential / gearRatio, getTorque = curveA(x) * torque). Plain field stores - the
-// retail 17-byte setters are one-dword writes, the RotationalBundle precedent.
-BF2_CONSOLE_FIELD(numberOfGears, int,   activeEngine(), m_numberOfGears, kObjTemplVehicleConsoleTag)
+// retail 17-byte setters are one-dword writes, the RotationalBundle precedent - except
+// numberOfGears, whose retail setter clamps (objTemplSetNumberOfGears).
+BF2_CONSOLE_PROPERTY_FN(numberOfGears, int, activeEngine() != 0,
+                        activeEngine()->m_numberOfGears, objTemplSetNumberOfGears,
+                        kObjTemplVehicleConsoleTag)
 BF2_CONSOLE_FIELD(differential,  float, activeEngine(), m_differential,  kObjTemplVehicleConsoleTag)
 BF2_CONSOLE_FIELD(torque,        float, activeEngine(), m_torque,        kObjTemplVehicleConsoleTag)
 
