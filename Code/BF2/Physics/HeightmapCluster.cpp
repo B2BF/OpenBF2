@@ -233,7 +233,7 @@ void HeightmapCluster::addHeightmap(const std::string& name, int sectorX, int se
     if (sectorX == 0 && sectorZ == 0)
         m_primaryHeightmap = heightmap;
 
-    // Tile origin in grid units: sector index times tile size, truncated to int by the ABI.
+    // Tile origin in world units: sector index times the tile's world size, truncated to int by the ABI.
     heightmap->setPos(static_cast<int>(sectorX * m_heightmapSize),
                       static_cast<int>(sectorZ * m_heightmapSize));      // vtable +0x34
 }
