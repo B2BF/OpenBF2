@@ -4,7 +4,10 @@
 
 #include "ServerSettings.h"
 #include "../../IO/Console/Console.h"    // io::mainConsole, io::Console::ignoredString_
-#include "../../IO/File/FileManager.h"   // io::fileManager - load()'s existence gate
+#include "../../IO/File/FileManager.h"   // io::fileManager - load()'s existence gate, save()'s stream
+#include "../../IO/Stream/IStream.h"
+#include <ostream>
+#include <sstream>
 
 namespace dice {
 namespace hfe {
@@ -60,6 +63,70 @@ bool ReservedSlots::load()
 
     io::mainConsole->setUseRelativePaths(useRelative);
     return true;                                          // the run() result is NOT consulted
+}
+
+// Writes one reservedSlots.addNick line per nick.
+void ReservedSlots::save(std::ostream& out)
+{
+    for (std::vector<std::string>::const_iterator it = m_nicks.begin(); it != m_nicks.end(); ++it)
+        out << "reservedSlots.addNick \"" << *it << '"' << std::endl;
+}
+
+// Returns false without a path or stream, otherwise whether the complete script was written.
+bool ReservedSlots::save()
+{
+    if (m_configFile.empty())
+        return false;
+    io::IStream* stream = io::fileManager->open(m_configFile, (io::FileMode)0, (io::FileAccess)2, 0);
+    if (!stream)
+        return false;
+    std::stringstream script(std::ios::in | std::ios::out);
+    save(script);
+    std::string text = script.str();
+    const unsigned int written = stream->write(text.data(), (unsigned int)text.size());
+    stream->release();
+    return written == text.size();
+}
+
+void ReservedSlots::clear()
+{
+    m_nicks.clear();
+}
+
+// One nick per line, each newline-terminated.
+std::string ReservedSlots::list()
+{
+    std::string text;
+    for (std::vector<std::string>::const_iterator it = m_nicks.begin(); it != m_nicks.end(); ++it)
+    {
+        text.append(*it);
+        text.append("\n", 1);
+    }
+    return text;
+}
+
+// Stores the nick without its clan tag (everything through the first space), skipping duplicates.
+void ReservedSlots::addNick(const std::string& nick)
+{
+    std::string name = nick;
+    const std::string::size_type space = name.find(" ");
+    if (space != std::string::npos)
+        name = name.substr(space + 1);
+    for (std::vector<std::string>::const_iterator it = m_nicks.begin(); it != m_nicks.end(); ++it)
+        if (name == *it)
+            return;
+    m_nicks.push_back(name);
+}
+
+// Removes the first exact match; unlike addNick, the argument is not stripped of a clan tag.
+void ReservedSlots::removeNick(const std::string& nick)
+{
+    for (std::vector<std::string>::iterator it = m_nicks.begin(); it != m_nicks.end(); ++it)
+        if (nick == *it)
+        {
+            m_nicks.erase(it);
+            return;
+        }
 }
 
 // Strips the clan tag through the first space, then checks the entire remaining nickname case-sensitively.
