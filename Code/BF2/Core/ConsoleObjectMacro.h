@@ -38,8 +38,20 @@ unsigned char consoleDefaultCategory();
     static ::dice::hfe::SetConsoleClassDefaults                                                    \
         BF2_CC_CAT(s_consoleDefaults, __LINE__)((objectName), (accessLevel), (categoryId));
 
+namespace Math { struct Vec3; }
+
+// Whether a failed read still commits what was parsed. Retail extracts straight into the storage
+// without a failure check. Its libstdc++ left a scalar untouched on a failed read, which committing
+// only on success reproduces on a library that zeroes it.
+template <class T>
+inline bool consoleKeepsFailedRead(const T*) { return false; }
+
+// Vec3's reader leaves a component unchanged when its read fails, so a single number such as "-10"
+// (PR's fcs_bundle.tweak) fails on the missing separator but yields -10/-10/-10, which retail keeps
+// (prbf2_l64ded ConsoleClass111::setArgFromString, 0x9930a0).
+inline bool consoleKeepsFailedRead(const Math::Vec3*) { return true; }
+
 // Converts one-based arguments into persistent per-type storage.
-// Extract into a temporary and commit only on success so malformed input preserves the previous value.
 // String extraction takes one token; normal string arguments bypass this through execute's raw branch.
 #define BF2_CC_CONVERT(T, oneBasedIndex)                                                           \
         if (index == (oneBasedIndex))                                                              \
@@ -48,7 +60,7 @@ unsigned char consoleDefaultCategory();
             T tmp = s;                                                                             \
             std::istringstream in(value);                                                          \
             in >> tmp;                                                                             \
-            if (!in.fail())                                                                        \
+            if (!in.fail() || ::dice::hfe::consoleKeepsFailedRead(&s))                             \
                 s = tmp;                                                                           \
             m_args[(oneBasedIndex) - 1] = reinterpret_cast<std::string*>(&s);                      \
         }
