@@ -334,7 +334,7 @@ std::string Game::listSquads(int team)
     std::string result;
     if (squadManager)
     {
-        for (int squadId = 0; squadId != 8; ++squadId)
+        for (int squadId = 0; squadId != 10; ++squadId)
         {
             ISquadInfo* squad =
                 static_cast<ISquadManager*>(squadManager)->getSquadInfo(team, squadId);
