@@ -3182,8 +3182,8 @@ void GameServer::clearPlayerActions()
 
         if (player->getActionBuffer()->size() > 4)                   // something older than the last 4?
         {
-            while (player->getActionBuffer()->size() > 4)            // drop the oldest until 4 remain
-                player->getActionBuffer()->m_entries.pop_front();
+            while (player->getActionBuffer()->size() > 4)            // drop the oldest until 4 remain,
+                player->getActionBuffer()->popFront();               // latching it as current
             player->resetTickCounter();                              // IPlayer +0xDC
         }
     }
