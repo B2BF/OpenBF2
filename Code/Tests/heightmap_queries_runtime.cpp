@@ -17,9 +17,11 @@
 #include "../BF2/Core/Hash.h"
 #include "../BF2/Core/EventManager.h"
 #define private public
+#define protected public
 #include "../BF2/Physics/Heightmap.h"
 #include "../BF2/Physics/HeightmapCluster.h"
 #include "../BF2/Physics/MaterialManager.h"
+#undef protected
 #undef private
 #include "../BF2/Physics/Material.h"
 
@@ -120,6 +122,21 @@ bool cellsAre(const std::vector<Cell>& actual, std::initializer_list<Cell> expec
 {
     return actual == std::vector<Cell>(expected);
 }
+bool closeTo(float a, float b) { return std::fabs(a-b) < 0.05f; }
+// Only the per-tile ray is replaced, recording the segment the real cluster walk hands each tile.
+// After eight segments it reports a hit so a looping walk ends and fails the checks instead of hanging.
+struct RecordingTile : Heightmap
+{
+    struct Segment { const RecordingTile* tile; Vec3 from, to; };
+    static std::vector<Segment> segments;
+    bool intersectRayInWorldCoords(const Vec3& from, const Vec3& to, Vec3&, float&, Vec3&,
+                                   unsigned char&, bool) override
+    {
+        segments.push_back(Segment{this,from,to});
+        return segments.size() >= 8;
+    }
+};
+std::vector<RecordingTile::Segment> RecordingTile::segments;
 }
 int main()
 {
@@ -292,6 +309,52 @@ int main()
         degenerate.setScale(Vec3{2,std::numeric_limits<float>::quiet_NaN(),4});
         degenerate.getNormalInLocalCoords(0,0,n);
         check(std::isnan(n.x) && std::isnan(n.y) && std::isnan(n.z),"unordered normal reaches normalization without a new finite guard");
+    }
+    {
+        // A 3x3 cluster as a large level loads it: a 1025-sample primary tile at scale 4 and
+        // 257-sample outer tiles at scale 16, each positioned in world units by addHeightmap.
+        RecordingTile tiles[9];
+        HeightmapCluster cluster;
+        cluster.m_clusterSize = 3;
+        cluster.m_heightmapSize = 4096.0f;
+        cluster.m_heightmaps = new IHeightmap*[9];
+        for (int sz=-1; sz<=1; ++sz)
+            for (int sx=-1; sx<=1; ++sx)
+            {
+                RecordingTile& tile = tiles[(sx+1)+(sz+1)*3];
+                const bool primary = sx==0 && sz==0;
+                tile.setSize(primary ? 1025 : 257, primary ? 1025 : 257);
+                tile.setScale(primary ? Vec3{4,0.64f,4} : Vec3{16,0.64f,16});
+                tile.setPos(sx*4096, sz*4096);
+                cluster.m_heightmaps[(sx+1)+(sz+1)*3] = &tile;
+            }
+        cluster.m_primaryHeightmap = &tiles[4];
+
+        IHeightmap& outer = tiles[8];
+        check(outer.getLowBoundaryX()==2048 && outer.getHighBoundaryX()==6144 &&
+              outer.getLowBoundaryZ()==2048 && outer.getHighBoundaryZ()==6144,
+              "outer tile edges are pos -/+ half*scale, not (pos -/+ half)*scale");
+        IHeightmap& primaryTile = tiles[4];
+        check(primaryTile.getLowBoundaryX()==-2048 && primaryTile.getHighBoundaryZ()==2048,
+              "primary tile edges at the origin");
+
+        // An explosion line-of-sight ray that starts in sector (1,1), beyond the playable area, and
+        // ends in the primary tile. Before the boundary fix this walk alternated between two tiles forever.
+        Vec3 hit, normal; float fraction = 0; unsigned char material = 0;
+        RecordingTile::segments.clear();
+        cluster.intersectRayInWorldCoords(Vec3{2069.66675f,100.826912f,2629.68164f},
+                                          Vec3{1946.36499f,19.4529991f,1964.87695f},
+                                          hit,fraction,normal,material,true);
+        const std::vector<RecordingTile::Segment>& s = RecordingTile::segments;
+        check(s.size()==3,"cluster walk from an outer tile reaches the end tile in three segments");
+        check(s.size()==3 && s[0].tile==&tiles[8] && s[1].tile==&tiles[7] && s[2].tile==&tiles[4],
+              "walk visits sectors (1,1), (0,1), then the primary tile");
+        check(s.size()==3 && closeTo(s[0].to.x,2048) && closeTo(s[0].to.z,2512.86f) &&
+              closeTo(s[1].to.x,1961.78f) && closeTo(s[1].to.z,2048) &&
+              closeTo(s[2].to.x,1946.36499f) && closeTo(s[2].to.z,1964.87695f),
+              "walk splits the ray at the shared tile edges");
+
+        cluster.m_clusterSize = 0;   // stack-owned tiles: cleanup must not release them
     }
     materialManager = previousMaterials;
     eventManager = previousEvents;
