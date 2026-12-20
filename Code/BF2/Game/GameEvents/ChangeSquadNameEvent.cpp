@@ -5,6 +5,7 @@
 #include "../../Core/IBase.h"
 #include "../../IO/BitStream.h"                  // readBits / writeBits / skipBits
 #include "../GameLogic/SquadManager/ISquadManager.h" // typed SquadManager dispatch
+#include "SquadEventTeam.h"
 
 namespace dice {
 namespace hfe {
@@ -54,10 +55,10 @@ void ChangeSquadNameEvent::executeClient()
 
 // Renames a squad for its leader or while it has no leader. Compares the full
 // connection id, but passes the payload's player id through unchecked. Ignored
-// requests still return true.
+// requests still return true. A team the sender is not on is ignored (see SquadEventTeam.h).
 bool ChangeSquadNameEvent::executeServer(int connectionId)
 {
-    if (!squadManager)
+    if (!squadManager || !isSenderOnTeam(connectionId, m_team))
         return true;
 
     const int leader = static_cast<ISquadManager*>(squadManager)->getSquadLeader(
