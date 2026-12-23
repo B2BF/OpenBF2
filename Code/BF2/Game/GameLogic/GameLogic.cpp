@@ -577,11 +577,19 @@ bool GameLogic::load(const std::string& levelPath)
             // This script belongs to the mounted level archive and requires the level prefix;
             // a bare AI/AI.ai would resolve against the mod root.
             runScript(levelPath + std::string("AI/AI.ai"));
+            // The level's Strategies.ai replaces the default pair; the two never both run.
+            // PE BF2.exe 0x4F441B je (missing -> defaults), 0x4F44E1 jmp past both defaults;
+            // bf2_w32ded.exe 0x46A55D je, 0x46A62C jmp. ELF not re-inspected.
             const std::string strategies = levelPath + aiDir + "/AI/Strategies.ai";
-            if (io::fileManager->fileExists(strategies))           // optional, silently skipped
+            if (io::fileManager->fileExists(strategies))
+            {
                 runScript(strategies);
-            runScript(std::string("AI/AIDefaultStrategies.ai"));
-            runScript(std::string("AI/AIDefaultStrategiesAdd.ai"));
+            }
+            else
+            {
+                runScript(std::string("AI/AIDefaultStrategies.ai"));
+                runScript(std::string("AI/AIDefaultStrategiesAdd.ai"));
+            }
         }
         if (m_byte1B0)
             return false;
