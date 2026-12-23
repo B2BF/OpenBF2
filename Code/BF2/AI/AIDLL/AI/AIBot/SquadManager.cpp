@@ -30,6 +30,7 @@
 #include "../../../AIInterface/BFKnowledge/BFCommander.h"
 #include "../../../AIInterface/BFKnowledge/BFTimer.h"
 #include "../../../../Core/SettingsRepostitory.h"
+#include "../../../../Core/DebugChecks.h"
 #include "../../../../Core/StringUtil.h"
 #include "../Main/InformationManager.h"
 #include "../AIKnowledge/Information.h"
@@ -142,6 +143,12 @@ void SquadManager::updateCommanderMessages()
                 static_cast<IBFCommander*>(CommonSingletonServer::m_iBFCommander)
                     ->sendDefendMessage((*i)->m_sideIndex + 1, (*i)->m_squadIndex + 1);
                 break;
+#if BF2_DEBUG_CHECKS
+            default:
+                BF2_ASSERT_AS(false, "false")
+                    << "Unknown commander message type: " << static_cast<int>((*i)->m_type); // AIDLL_r 0x10130B60
+                break;
+#endif
             }
             delete *i;
             m_commanderMessages.erase(i++);
@@ -171,6 +178,10 @@ void SquadManager::setPlayerOnValidPosition(IAIPlayer* player, bool valid, doubl
 // The manager itself is not read.
 bool SquadManager::haveHumanPlayerOnOwnSide(int side)
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS((side == 1) || (side == 2), "(side == 1) || (side == 2)")
+        << "Side is " << side << ". Should be 1 or 2."; // AIDLL_r 0x10133C10
+#endif
     const std::vector<IAIPlayer*> players =
         static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory)->getAllPlayers();
     for (std::vector<IAIPlayer*>::const_iterator i = players.begin(); i != players.end(); ++i)
@@ -311,8 +322,18 @@ void SquadManager::addSquadMember(int playerId, int side)
             selected = coordinators[i];
         }
     }
+#if BF2_DEBUG_CHECKS
+    if (!selected)
+    {
+        selected = coordinators[0];
+        best = 0;   // AIDLL_r 0x101319A0 tests the fallback squad as empty
+    }
+    BF2_ASSERT_AS(best < maximum, "numberOfSquadMembers < maxNumberOfSquadMembers")
+        << "No room in any squad to add squad member!";
+#else
     if (!selected)
         selected = coordinators[0];
+#endif
 
     if (static_cast<unsigned int>(selected->getSquadId()) != coordinators.size() - 1 &&
         coordinators[selected->getSquadId() + 1]->getNumberOfSquadMembers() == 0)
@@ -333,6 +354,22 @@ void SquadManager::addSquadMember(int playerId, int side)
             selected->removeSquadMember(best - 1);
             selected->updateSquadLeader();
             IBFSquad* const squads = static_cast<IBFSquad*>(CommonSingletonServer::m_iBFSquad);
+#if BF2_DEBUG_CHECKS
+            // AIDLL_r 0x101319A0 names the joining player, not the moved one, in each report.
+            BF2_ASSERT_AS(squads->exitSquad(selected->getSquadId() + 1, moved->getPlayer()) != 0, "false")
+                << "Couldn't remove member with id " << playerId << " from squad " << selected->getSquadId() + 1
+                << " on bf side.";
+            selected = coordinators[selected->getSquadId() + 1];
+            selected->addSquadMember(moved->getPlayer());
+            bool joined;
+            if (moved->isBot())
+                joined = IBotManager::instance->getBotFromPlayerId(moved->getPlayerId())->getBotSquad()
+                    ->joinSquad(selected->getSquadId() + 1);
+            else
+                joined = squads->joinSquad(selected->getSquadId() + 1, moved->getPlayer());
+            BF2_ASSERT_AS(joined, "false")
+                << "Player " << playerId << " couldn't join squad " << selected->getSquadId() + 1 << "on bf side!";
+#else
             squads->exitSquad(selected->getSquadId() + 1, moved->getPlayer());
             selected = coordinators[selected->getSquadId() + 1];
             selected->addSquadMember(moved->getPlayer());
@@ -341,22 +378,40 @@ void SquadManager::addSquadMember(int playerId, int side)
                     ->joinSquad(selected->getSquadId() + 1);
             else
                 squads->joinSquad(selected->getSquadId() + 1, moved->getPlayer());
+#endif
             selected->updateSquadLeader();
             delete moved;
         }
     }
 
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(selected->getNumberOfSquadMembers() < maximum,
+                  "suitableSquad->getNumberOfSquadMembers() < maxNumberOfSquadMembers")
+        << "No room in any squad to add squad member!";
+#endif
     selected->addSquadMember(player);
     Bot* bot = IBotManager::instance->getBotFromPlayerId(playerId);
     if (bot)
     {
         const int squad = selected->getSquadId() + 1;
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(bot->getBotSquad()->joinSquad(squad), "false")
+            << "Player " << playerId << " couldn't join squad " << selected->getSquadId() + 1 << "on bf side!";
+#else
         bot->getBotSquad()->joinSquad(squad);
+#endif
     }
     else
     {
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(static_cast<IBFSquad*>(CommonSingletonServer::m_iBFSquad)
+                          ->joinSquad(selected->getSquadId() + 1, player),
+                      "false")
+            << "Player " << playerId << " couldn't join squad " << selected->getSquadId() + 1 << "on bf side!";
+#else
         static_cast<IBFSquad*>(CommonSingletonServer::m_iBFSquad)
             ->joinSquad(selected->getSquadId() + 1, player);
+#endif
     }
     // Both shipped callers discard the bridge's Boolean; a refusal still reaches this update.
     selected->updateSquadLeader();
@@ -412,6 +467,10 @@ int SquadManager::getSquadFromPlayer(int playerId, SquadCoordinator*& squad)
 // ELF 0x1AF720: one-based squad id and side, no range checks.
 SquadCoordinator* SquadManager::getSquadFromId(int squadId, int side)
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(squadId <= (int)m_Squads[side - 1].size(), "squadId <= (int)m_Squads[side - 1].size()")
+        << "Squad id " << squadId << " out of range."; // AIDLL_r 0x101320A0
+#endif
     return m_Squads[side - 1][squadId - 1];
 }
 
@@ -490,10 +549,25 @@ void SquadManager::playerJoinsSquad(int playerId, int squadId, int side)
 {
     if (squadId == 0)
         return;
+#if BF2_DEBUG_CHECKS
+    if (SquadMember* const member = getSquadMember(playerId, side))
+    {
+        BF2_ASSERT_AS(member->getSquadId() == (squadId - 1), "member->getSquadId() == (squadId - 1)")
+            << "Mismatch in squad IDs!"; // AIDLL_r 0x10132A60
+        return;
+    }
+#else
     if (getSquadMember(playerId, side))
         return;
+#endif
 
     SquadCoordinator* coordinator = m_Squads[side - 1][squadId - 1];
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(coordinator->getNumberOfSquadMembers()
+                      < static_cast<IAIGame*>(CommonSingletonServer::m_iaiGame)->getMaxNumberOfSquadMembers(),
+                  "squad->getNumberOfSquadMembers() < AISingletonServer::getIAIGame()->getMaxNumberOfSquadMembers()")
+        << "No room in any squad to add squad member!";
+#endif
     IAIPlayer* player = static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory)
         ->getPlayerFromId(playerId);
     coordinator->addSquadMember(player);
@@ -553,6 +627,10 @@ void SquadManager::playerRemovedFromSquad(int playerId, int squadId, int side)
     SquadMember* const member = getSquadMember(playerId, side);
     if (!member)
         return;
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(member->getSquadId() == (squadId - 1), "member->getSquadId() == (squadId - 1)")
+        << "Mismatch in squad IDs!"; // AIDLL_r 0x10132BD0
+#endif
     SquadCoordinator* const coordinator = m_Squads[side - 1][squadId - 1];
     coordinator->removeSquadMember(member);
     coordinator->updateSquadLeader();
@@ -582,6 +660,10 @@ int SquadManager::unAssignSquads(int areaIndex, int side)
 // position's x and z are returned.
 bool SquadManager::haveCampingHumans(int side, Vec2& position)
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS((side == 1) || (side == 2), "(side == 1) || (side == 2)")
+        << "Side is " << side << ". Should be 1 or 2."; // AIDLL_r 0x10130DB0
+#endif
     const int enemy = side == 1 ? 2 : 1;
     const double now = static_cast<const IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getGameTime();
     IAIPlayerFactory* const factory = static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory);
@@ -712,6 +794,10 @@ bool SquadManager::friendliesCloseTo(Vec3 position, float radius, int side)
 // The sum is x87 extended in the ELF (fildll, fmuls, fmul, faddp); bf2x87::Real keeps that.
 void SquadManager::incomingArtillery(Vec3 position, int side)
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS((side == 1) || (side == 2), "(side == 1) || (side == 2)")
+        << "Side is " << side << ". Should be 1 or 2."; // AIDLL_r 0x1012F970
+#endif
     SideBlock& block = side - 1 == 0 ? m_artillery[0] : m_artillery[1];
     SideBlock& other = side - 1 == 0 ? m_artillery[1] : m_artillery[0];
     const double half = 0.5 * m_double156;
@@ -733,6 +819,10 @@ void SquadManager::incomingArtillery(Vec3 position, int side)
 // artillerySide = the striking side. Otherwise -1.0 and 0.
 bool SquadManager::isInArtilleryDangerZone(Vec3 position, int side, double& sinceStart, int& artillerySide)
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS((side == 1) || (side == 2), "(side == 1) || (side == 2)")
+        << "Side is " << side << ". Should be 1 or 2."; // AIDLL_r 0x1012FAA0
+#endif
     SideBlock& own = side - 1 == 0 ? m_artillery[0] : m_artillery[1];
     SideBlock& other = side - 1 == 0 ? m_artillery[1] : m_artillery[0];
     const int otherSide = side - 1 == 0 ? 2 : 1;
@@ -777,7 +867,15 @@ void SquadManager::removeSquadMember(int playerId, int side)
             continue;
         squad->removeSquadMember(index);
         IAIPlayer* const player = member->getPlayer();
+#if BF2_DEBUG_CHECKS
+        // AIDLL_r 0x101327E0 names the side where the message says squad.
+        const bool exited = static_cast<IBFSquad*>(CommonSingletonServer::m_iBFSquad)
+                                ->exitSquad(squad->getSquadId() + 1, player) != 0;
+        BF2_ASSERT_AS(exited, "false") << "Couldn't remove member with id " << playerId << " from squad "
+                                       << static_cast<unsigned int>(side) << " on bf side.";
+#else
         static_cast<IBFSquad*>(CommonSingletonServer::m_iBFSquad)->exitSquad(squad->getSquadId() + 1, player);
+#endif
         squad->updateSquadLeader();
         return;
     }
@@ -818,7 +916,15 @@ void SquadManager::destroySquadMember(int playerId, int side)
             continue;
         IAIPlayer* const player = member->getPlayer();
         squad->destroySquadMember(index);
+#if BF2_DEBUG_CHECKS
+        // AIDLL_r 0x10132920 names the side where the message says squad.
+        const bool exited = static_cast<IBFSquad*>(CommonSingletonServer::m_iBFSquad)
+                                ->exitSquad(squad->getSquadId() + 1, player) != 0;
+        BF2_ASSERT_AS(exited, "false") << "Couldn't remove member with id " << playerId << " from squad "
+                                       << static_cast<unsigned int>(side) << " on bf side.";
+#else
         static_cast<IBFSquad*>(CommonSingletonServer::m_iBFSquad)->exitSquad(squad->getSquadId() + 1, player);
+#endif
         squad->updateSquadLeader();
         return;
     }
@@ -860,6 +966,9 @@ void SquadManager::shotsFired(int playerId, int side, const Vec3& direction)
     IAIPlayer* const player = static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory)
         ->getPlayerFromId(playerId);
     IAIObject* const vehicle = player->getCurrentVehicle();
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(vehicle != 0, "vehicle != 0") << "player has just fired, so should have a vehicle!"; // AIDLL_r 0x10132E80
+#endif
     InformationManager* const manager = informationManager;
     Information* const information = manager->getInformation(vehicle->getInformation(side));
     // Shipped defect: information is dereferenced without checking the pool lookup.
@@ -920,6 +1029,10 @@ SquadMember* SquadManager::getSquadLeaderClosestTo(const Vec3& position)
             }
         }
     }
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(closest != 0, "returnMember != 0")
+        << "No squad leader found. Should exist at least one alive since we're spawning in on squad leader"; // AIDLL_r 0x10132510
+#endif
     return closest;
 }
 
@@ -966,7 +1079,15 @@ float SquadManager::requestResponseModifier(SquadMember* member, unsigned int ha
 // ELF 0x1B0D40.
 Vec3 SquadManager::getArtilleryTargetPos(int side)
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS((side == 1) || (side == 2), "(side == 1) || (side == 2)")
+        << "Side is " << side << ". Should be 1 or 2."; // AIDLL_r 0x1012FC60
+#endif
     SideBlock* const blocks[2] = { &m_artillery[0], &m_artillery[1] };
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(blocks[side - 1]->incomingArtillery, "m_artillery[side - 1].incomingArtillery")
+        << "Tried to get artillery target pos when there is no artillery strike!";
+#endif
     return blocks[side - 1]->m_artilleryPosition;
 }
 
@@ -989,6 +1110,18 @@ Information* fleeInformation(SquadMember* member, int side)
 // ELF 0x1B0D80.
 bool SquadManager::haveValidArtilleryFleePos(SquadMember* member, Vec3& position)
 {
+#if BF2_DEBUG_CHECKS
+    // AIDLL_r 0x1012FD90 checks the member and both sides' strikes before it looks at either.
+    BF2_ASSERT_AS(member->getPlayer()->getIsAlive(), "member->getPlayer()->getIsAlive()")
+        << "squad member not alive. Should not try to flee from artillery!";
+    {
+        const int theSide = member->getSide() - 1;
+        const int otherSide = theSide == 0 ? 1 : 0;
+        BF2_ASSERT_AS(m_artillery[theSide].incomingArtillery || m_artillery[otherSide].incomingArtillery,
+                      "m_artillery[theSide].incomingArtillery || m_artillery[otherSide].incomingArtillery")
+            << "No incoming artillery. Should not try to flee.";
+    }
+#endif
     const int side = member->getSide();
     SideBlock* const blocks[2] = { &m_artillery[0], &m_artillery[1] };
     SideBlock* const block = blocks[side - 1];
@@ -1013,6 +1146,18 @@ bool SquadManager::haveValidArtilleryFleePos(SquadMember* member, Vec3& position
 // ELF 0x1B0EC0.
 void SquadManager::setValidArtilleryFleePos(SquadMember* member, Vec3 position)
 {
+#if BF2_DEBUG_CHECKS
+    // AIDLL_r 0x1012FF50 checks the member and both sides' strikes before it looks at either.
+    BF2_ASSERT_AS(member->getPlayer()->getIsAlive(), "member->getPlayer()->getIsAlive()")
+        << "squad member not alive. Should not try to flee from artillery!";
+    {
+        const int theSide = member->getSide() - 1;
+        const int otherSide = theSide == 0 ? 1 : 0;
+        BF2_ASSERT_AS(m_artillery[theSide].incomingArtillery || m_artillery[otherSide].incomingArtillery,
+                      "m_artillery[theSide].incomingArtillery || m_artillery[otherSide].incomingArtillery")
+            << "No incoming artillery. Should not try to flee.";
+    }
+#endif
     const int side = member->getSide();
     SideBlock* const blocks[2] = { &m_artillery[0], &m_artillery[1] };
     SideBlock* const block = blocks[side - 1];
