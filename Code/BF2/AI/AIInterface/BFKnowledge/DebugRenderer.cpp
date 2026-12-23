@@ -40,20 +40,16 @@ DebugRenderer::~DebugRenderer()
 {
 }
 
-// ELF 0x842E780: shipped dedicated no-op. The client body remains unrecovered.
+// ELF 0x842E780; BF2.exe 0x0083D270 (vtable 0x947AE8 slots 1 and 2 share a bare `ret`): empty in
+// both images.
 void DebugRenderer::drawAll()
 {
-#if !DEDICATED
-    BF2_AI_FRONTIER("dice::hfe::ai::DebugRenderer::drawAll");
-#endif
 }
 
-// ELF 0x842E790: shipped dedicated no-op. The client body remains unrecovered.
+// ELF 0x842E790; BF2.exe 0x0083D270 (vtable 0x947AE8 slots 1 and 2 share a bare `ret`): empty in
+// both images.
 void DebugRenderer::reset()
 {
-#if !DEDICATED
-    BF2_AI_FRONTIER("dice::hfe::ai::DebugRenderer::reset");
-#endif
 }
 
 int DebugRenderer::drawLine(const std::vector<Vec3>& points, unsigned int colour, float width) const
