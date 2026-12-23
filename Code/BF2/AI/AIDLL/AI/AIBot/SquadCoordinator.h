@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../../../../Math/Vec3.h"
+#include "../../../../Core/DebugChecks.h"
 #include "BotSquad.h"                  // BotSquad::OrderType
 
 namespace dice {
@@ -119,7 +120,13 @@ public:
     // ELF 0x1A69C0: the accepted order (+40 type, +44 object, +28 position within FLT_EPSILON per axis).
     bool isSameMission(BotSquad::OrderType type, const Vec3& position, IAIObject* object);
     const Vec3& getSquadLeaderGotoPos() { return m_v200; }     // ELF 0x1A7FE0: this + 0xC8
-    int getSquadLeaderIndex() { return m_squadLeaderIndex; }                // ELF 0x1A5D70: +0x60
+    // ELF 0x1A5D70: +0x60. AIDLL_r 0x101B8910 asserts a member and a leader first.
+    int getSquadLeaderIndex()
+    {
+        BF2_ASSERT(m_squadMembers.size() > 0) << "No squad members";
+        BF2_ASSERT(m_squadLeaderIndex >= 0) << "No squad leader assigned";
+        return m_squadLeaderIndex;
+    }
     bool isRepairRequested() { return m_b172; }                // ELF 0x1A49F0: movzbl +0xAC
     Vec3& getRepairRequestPos() { return m_v176; }             // ELF 0x1A4A00: this + 0xB0
     void setRogerThatPositionMessage(bool roger) { m_b220 = roger; }   // ELF 0x1A39F0: +0xDC
