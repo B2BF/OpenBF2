@@ -62,6 +62,20 @@ struct DebugChecksDiscard
 #endif
 #define BF2_ASSERT(expr) BF2_ASSERT_AS(expr, #expr)
 
+// Emits an unconditional diagnostic of the given DebugType through Debug(type, __FILE__,
+// __LINE__, ""), whose operator<< chain follows. AIDLL_r uses DebugTypeDebug for its trace
+// messages; whether one is shown, and whether it then aborts, is decided by the debug settings for
+// that type and the file's module. Use it as a statement, and brace it inside an if/else.
+#if BF2_DEBUG_CHECKS
+#define BF2_DEBUG_MESSAGE(type)                                                                    \
+    if (false) {} else                                                                             \
+        ::dice::hfe::Debug(::dice::hfe::type, __FILE__, __LINE__, "")
+#else
+#define BF2_DEBUG_MESSAGE(type)                                                                    \
+    if (true) {} else                                                                              \
+        ::dice::hfe::DebugChecksDiscard()
+#endif
+
 namespace dice {
 namespace hfe {
 

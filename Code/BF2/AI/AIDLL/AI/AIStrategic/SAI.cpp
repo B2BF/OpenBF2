@@ -49,6 +49,7 @@
 #include "../../../AIInterface/BFKnowledge/BFGameEffector.h"   // IAIGameEffector::respawnBot
 #include "../../../AIInterface/BFKnowledge/BFTimer.h"      // IBFTimer::getGameTime
 #include "../../../../Core/Debug.h"                      // update's shipped invalid-state diagnostic
+#include "../../../../Core/DebugChecks.h"
 
 namespace dice {
 namespace hfe {
@@ -360,11 +361,14 @@ SAI::SAI(int side, int, int, Vec2, Vec2)
     , m_commander(0)
 {
     m_commander = checkPointer(new CommanderInterface());
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "SAI being created."; // AIDLL_r 0x10160AB0
 
     m_idleBehaviourId   = BotBehaviourManager::m_instance->getBehaviourId(std::string("Idle"));
     m_moveToBehaviourId = BotBehaviourManager::m_instance->getBehaviourId(std::string("MoveTo"));
     m_avoidBehaviourId  = BotBehaviourManager::m_instance->getBehaviourId(std::string("Avoid"));
     m_fireBehaviourId   = BotBehaviourManager::m_instance->getBehaviourId(std::string("Fire"));
+    BF2_ASSERT(m_idleBehaviourId!=-1 && m_moveToBehaviourId!=-1 && m_avoidBehaviourId!=-1 && m_fireBehaviourId!=-1)
+        << "Behaviour missing";
 
     // four deadlines off one clock read. Three at a minute out and one at ten seconds, with the
     // fifth left at zero - so three slow reviews and one fast one, all stamped at construction.
@@ -405,6 +409,7 @@ SAI::SAI(int side, int, int, Vec2, Vec2)
 
     for (int i = 0; i < settings->getMaxNBots(); ++i)
         m_bots[i] = 0;
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "SAI created.";
 }
 
 // ELF 0x3257A0 (D2; D1 0x325E70, D0 0x326540; from BF2AI::clear): deletes the commander interface
@@ -451,6 +456,8 @@ void SAI::addStrategy(Strategy* strategy)
     container.strategy = strategy;
     m_strategies.push_back(container);
     m_activeStrategy = &m_strategies[0];
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Added strategy " << strategy->getName() << " to side "
+                                      << m_side; // AIDLL_r 0x1015EB20
 }
 
 // One resumable pass, with a budget check after each
@@ -459,6 +466,8 @@ void SAI::addStrategy(Strategy* strategy)
 // State 5 and 16..18 are holes. The scheduled helpers retain their own named frontiers.
 void SAI::update(double budget)
 {
+    // AIDLL_r 0x1015FA40 times the whole pass and each scheduled stage.
+    BF2_PROFILE_SCOPE("AI_SAI_Update");
     IBFTimer* const timer = static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer);
     const double start = timer->getUpdateTime();
     updateRequestDenyTimers();
@@ -487,16 +496,22 @@ void SAI::update(double budget)
         m_int18C = 0;
         // fall through
     case 0:
+    {
+        BF2_PROFILE_SCOPE("AI_SAI_Update_ObjGrid");
         m_int18C = 1;
         if (timer->getUpdateTime() - start > budget * 0.95)
             return;
         // fall through
+    }
     case 1:
+    {
+        BF2_PROFILE_SCOPE("AI_SAI_Update_Strength");
         updateStrengths();
         m_int18C = 2;
         if (timer->getUpdateTime() - start > budget * 0.95)
             return;
         // fall through
+    }
     case 2:
     {
         const bool next = !m_int1F4;
@@ -518,6 +533,7 @@ void SAI::update(double budget)
     }
     case 4:
     {
+        BF2_PROFILE_SCOPE("AI_SAI_Update_Prepare");
 #if defined(_MSC_VER)
         // [PLATFORM] PE retains settings across getGameTime; ELF reloads it afterward.
         const IAISettings* const settings =
@@ -539,6 +555,8 @@ void SAI::update(double budget)
         // fall through
     }
     case 6:
+    {
+        BF2_PROFILE_SCOPE("AI_SAI_Update_StrategicObjects");
         if (!m_flag1D1)
         {
             if (!updateStrategicObjects())
@@ -549,33 +567,48 @@ void SAI::update(double budget)
         if (timer->getUpdateTime() - start > budget * 0.95)
             return;
         // fall through
+    }
     case 7:
+    {
+        BF2_PROFILE_SCOPE("AI_SAI_Update_Choose");
         if (!m_flag1D1)
             chooseStrategy();
         m_int18C = 8;
         if (timer->getUpdateTime() - start > budget * 0.95)
             return;
         // fall through
+    }
     case 8:
+    {
+        BF2_PROFILE_SCOPE("AI_SAI_Update_Temperatures");
         modifyStrategicObjectsTemperatures();
         m_int18C = 9;
         if (timer->getUpdateTime() - start > budget * 0.95)
             return;
         // fall through
+    }
     case 9:
+    {
+        BF2_PROFILE_SCOPE("AI_SAI_Update_BotPos");
         updateBotPositions();
         m_int18C = 10;
         if (timer->getUpdateTime() - start > budget * 0.95)
             return;
         // fall through
+    }
     case 10:
+    {
+        BF2_PROFILE_SCOPE("AI_SAI_Update_Distr");
         if (!m_flag1D1)
             updateDistribution();
         m_int18C = 11;
         if (timer->getUpdateTime() - start > budget * 0.95)
             return;
         // fall through
+    }
     case 11:
+    {
+        BF2_PROFILE_SCOPE("AI_SAI_Update_Resources");
         if (!m_flag1D1)
             distributeResources();
         if (!haveAnyOwnedCps(m_side))
@@ -587,20 +620,27 @@ void SAI::update(double budget)
         if (timer->getUpdateTime() - start > budget * 0.95)
             return;
         // fall through
+    }
     case 12:
+    {
+        BF2_PROFILE_SCOPE("AI_SAI_Update_DistD");
         if (!m_flag1D1)
             distributeDefence();
         m_int18C = 13;
         if (timer->getUpdateTime() - start > budget * 0.95)
             return;
         // fall through
+    }
     case 13:
+    {
+        BF2_PROFILE_SCOPE("AI_SAI_Update_DistA");
         if (!m_flag1D1)
             distributeAttack();
         m_int18C = 14;
         if (timer->getUpdateTime() - start > budget * 0.95)
             return;
         // fall through
+    }
     case 14:
         // The ELF calls this empty direct helper; PE eliminates both the test and call.
         if (!m_flag1D1)
@@ -609,11 +649,14 @@ void SAI::update(double budget)
         timer->getUpdateTime(); // Shipped final sample, discarded without another budget check.
         return;
     case 15:
+    {
+        BF2_PROFILE_SCOPE("AI_SAI_Update_DistWNA");
         if (!m_flag1D1)
             distributeWithNoAreas();
         m_int18C = 19;
         timer->getUpdateTime();
         return;
+    }
     default:
         Debug(DebugTypeError, "AI/AIDLL/AI/AIStrategic/SAI.cpp", 1044, "")
             << "Unhadled case in SAI::Update()."; // Preserve the shipped spelling and source line.
@@ -633,6 +676,8 @@ void SAI::addBot(Bot* bot)
         bot->setSpawnTarget(-1, -1, 13);
 
     SquadManager::m_instance->addSquadMember(bot->getPlayerId(), m_side);
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "NEW BOT ADDED: " << bot->getBotId() << " " << bot->getName()
+                                      << " on side " << m_side; // AIDLL_r 0x1015AE10
 
     // Recovered tail, reached only after squad registration returns.
     // The vector is ELF +0x94 / PE +0xAC; port-specific STL layouts must not be copied as offsets.
@@ -658,6 +703,7 @@ void SAI::handleDeadBot(int botId)
         return;
     const int kit = info->m_bot->getSpawnKit();
     const int object = m_bots[botId]->m_currentlyOrderedSquare;
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Dead"; // AIDLL_r 0x1015D750
     m_bots[botId]->remove(this);
     m_map5C.insert(std::make_pair(botId, std::make_pair(object, kit)));
     m_bots[botId]->m_bot->getPlayer()->setSpawnGroup(0);
@@ -677,8 +723,12 @@ void SAI::setBotIsAlive(int botId)
         AIStrategicObjectManager::getInstance()->resetBridges();
         m_flagAC = false;
     }
+    // AIDLL_r 0x1015AF90.
     if (m_bots[botId]->m_bot->isDead())
+    {
+        BF2_ASSERT(false) << botId << " " << m_bots[botId]->m_bot->getName();
         return;
+    }
     Information* const information =
         informationManager->getInformation(m_bots[botId]->m_bot->getCurrentEquipment());
     if (!information || !information->getUnit())
@@ -690,11 +740,15 @@ void SAI::setBotIsAlive(int botId)
     const Vec3& position = information->getPosition();
     AIStrategicObject* const object =
         AIStrategicObjectManager::getInstance()->getClosestObject(position, equipment, vehicle, m_side);
+    BF2_ASSERT_AS(object != 0, "sob != 0")
+        << "Bot " << m_bots[botId]->m_bot->getBotId() << " " << m_bots[botId]->m_bot->getName() << " at "
+        << information->getPosition() << " has no closest strategic area.";
     m_bots[botId]->respawn(object, this);
     for (std::map<int, std::pair<int, int> >::iterator it = m_map5C.begin(); it != m_map5C.end(); ++it)
     {
         if (it->first == botId)
         {
+            BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Dead is alive";
             m_map5C.erase(it);
             break;
         }
@@ -764,6 +818,8 @@ void SAI::setBotHasChangedEquipment(int botId)
     if (member)
         member->setHavePath(false);
     handleChangingBot(botId);
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Bot " << botId << " registrered as changed @ "
+        << static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getGameTime(); // AIDLL_r 0x1015CD10
 }
 
 // ELF 0x328FE0: a bot that is not in the free set gives up its assignment - an assigned object
@@ -772,6 +828,8 @@ void SAI::setBotHasChangedEquipment(int botId)
 // equipment's closest strategic object differs from the current one it moves there (occupy).
 void SAI::handleChangingBot(int botId)
 {
+    // AIDLL_r 0x1015B2B0.
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Change. " << botId;
     if (!m_bots[botId])
         return;
     if (m_freeBots.find(botId) == m_freeBots.end())
@@ -783,11 +841,21 @@ void SAI::handleChangingBot(int botId)
                 AIStrategicObjectManager::getInstance()->getStrategicObject(info->m_currentlyOrderedSquare);
             m_bots[botId]->removeAssigned(object, true, this);
             m_bots[botId]->free(false, this);
+            BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Was ordered " << botId << " " << m_bots[botId]->m_bot->getName();
         }
         else if (info->m_currentlyOccupiedSquare != -1)
         {
             info->free(true, this);
+            BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Not ordered " << botId << " " << m_bots[botId]->m_bot->getName();
         }
+        else
+        {
+            BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Otherwise " << botId << " " << m_bots[botId]->m_bot->getName();
+        }
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Free Changed " << botId << " " << m_bots[botId]->m_bot->getName();
     }
     m_bots[botId]->setLastOrderedSquare(-1);
     Information* const information =
@@ -802,9 +870,20 @@ void SAI::handleChangingBot(int botId)
     const int equipment = information->getUnit()->getEquipmentType();
     AIStrategicObject* const closest =
         manager->getClosestObject(information->getPosition(), equipment, vehicle, m_side);
+    BF2_ASSERT(closest != 0) << "Can't find object " << m_bots[botId]->m_currentlyOccupiedSquare << " "
+                             << " for " << information->getName() << " at " << information->getPosition();
     if (closest->getIndex() == m_bots[botId]->m_currentlyOccupiedSquare)
         return;
+#if BF2_DEBUG_CHECKS
+    AIStrategicObject* const present = manager->getStrategicObject(m_bots[botId]->m_currentlyOccupiedSquare);
+    BF2_ASSERT(present != 0) << "Can't find object " << m_bots[botId]->m_currentlyOccupiedSquare << " "
+                             << " for " << information->getName() << " in " << static_cast<const void*>(closest);
+    m_bots[botId]->occupy(present, closest, this);
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Occupy " << present->getIndex() << " -> " << closest->getIndex();
+#else
+    // The same call without the named local, so the release build keeps its 1.50 code.
     m_bots[botId]->occupy(manager->getStrategicObject(m_bots[botId]->m_currentlyOccupiedSquare), closest, this);
+#endif
 }
 
 // find, update the second member of the existing pair, or do nothing.
@@ -1012,6 +1091,13 @@ void SAI::updateRequestDenyTimers()
                 static_cast<IBFCommander*>(CommonSingletonServer::m_iBFCommander)->
                     denyVehicleDropRequest(m_side, (*it)->m_playerId);
                 break;
+#if BF2_DEBUG_CHECKS
+            // AIDLL_r 0x10155B20. The label exists only with checks on, so the release switch
+            // keeps its shipped lowering.
+            default:
+                BF2_ASSERT(false) << "Unknown deny request type: " << (*it)->m_type;
+                break;
+#endif
             }
             // Both ports reload the payload after the callback, then advance before erase.
             ::operator delete(*it);
@@ -1238,7 +1324,13 @@ bool SAI::releaseUnitFromObject(int object, std::set<int>::iterator& it, int)
     AIStrategicObject* const target = AIStrategicObjectManager::getInstance()->getStrategicObject(object);
     m_bots[*it]->removeAssigned(target, it, true, this);
     if (it != target->getAssignedUnits(m_side).end())
+    {
         m_bots[*it]->free(false, this);
+        // AIDLL_r 0x1015CE10 reports after the free, reading *it again. It sits inside the
+        // guard above so it never reads the end node. The name is [INFERRED] as in updateStates.
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << target->getIndex() << " " << static_cast<AIStrategicArea*>(target)->m_name
+            << " dropped  bot: " << *it << " @ " << static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getGameTime();
+    }
     return true;
 }
 
@@ -1248,6 +1340,7 @@ bool SAI::foundDeadBot(int botId)
     std::set<int>::iterator it = m_setF0.find(botId);
     if (it == m_setF0.end())
         return false;
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << botId << " is found dead."; // AIDLL_r 0x10157020
     m_setF0.erase(it);
     return true;
 }
@@ -1269,8 +1362,11 @@ void SAI::equipmentChangedFinished(int botId)
 // ELF 0x32D870: answers the bot's current object index (m_currentlyOccupiedSquare, read first).
 int SAI::assignBot(std::set<int>::iterator& it, int object, int botId, bool attacker)
 {
+    // AIDLL_r 0x1015CF40.
+    BF2_ASSERT(m_bots[botId] != 0) << botId << " is an unregistrered bot.";
     const int current = m_bots[botId]->m_currentlyOccupiedSquare;
     AIStrategicObject* const target = AIStrategicObjectManager::getInstance()->getStrategicObject(object);
+    BF2_ASSERT_AS(target != 0, "sob != 0") << "Bot " << botId << " ordered to unknown strategic object " << object;
     m_bots[botId]->assignToObject(it, target, attacker, this);
     return current;
 }
@@ -1298,6 +1394,10 @@ Vec2 SAI::getStrategyHeat(unsigned int index)
     {
         heat.x = m_strategies[index].m_f00;
         heat.y = m_strategies[index].m_f04;
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Didn't find strategy with id: " << index; // AIDLL_r 0x10155E10
     }
     return heat;
 }
@@ -1547,6 +1647,10 @@ void SAI::updateStates(float* a, float* b)
             default:
                 selected = 0;
                 neighbour = false;
+                // AIDLL_r 0x1015DA10 streams the std::string at area +0x144; [INFERRED] it is
+                // m_name, the only std::string member of the 1.50 area.
+                BF2_DEBUG_MESSAGE(DebugTypeDebug) << "UNKNOWN " << (*it)->getIndex() << " "
+                    << static_cast<AIStrategicArea*>(*it)->m_name << " " << m_side;
                 break;
             }
         }
@@ -1608,10 +1712,19 @@ void SAI::prepareUpdate()
                 m_map5C.insert(std::make_pair(static_cast<int>(bot->getBotId()), std::make_pair(-1, 13)));
                 bot->getPlayer()->setSpawnGroup(0);
                 bot->setIsInTransitionPhase(true);
+                BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Dead."; // AIDLL_r 0x1015E100
             }
             else
+            {
                 setBotIsAlive(bot->getBotId());
-            (void)m_assignedBots.find(bot->getBotId()); // shipped discarded lookup
+                BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Alive.";
+            }
+            BF2_DEBUG_MESSAGE(DebugTypeDebug) << m_side << " Bot added, id = " << bot->getBotId();
+            // The lookup survives in the release image; only its assert is compiled out.
+            const std::set<int>::iterator assignedIter = m_assignedBots.find(bot->getBotId());
+            BF2_ASSERT(assignedIter == m_assignedBots.end()) << bot->getBotId() << " already assiged.";
+            BF2_ASSERT(bot->getSide() == m_side)
+                << "Illegal bot " << bot->getBotId() << " on side " << bot->getSide() << " used by side " << m_side;
         }
     }
 
@@ -1704,12 +1817,15 @@ void SAI::clearSpawnsToPoints()
 
 void SAI::BotInfo::remove(SAI* sai)
 {
+    // AIDLL_r 0x1015D0B0.
     const int id = m_bot->getBotId();
     AIStrategicObject* const current = AIStrategicObjectManager::getInstance()->getStrategicObject(m_currentlyOccupiedSquare);
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Remove";
     AIStrategicObject* const assigned = AIStrategicObjectManager::getInstance()->getStrategicObject(m_currentlyOrderedSquare);
     if (assigned)
     {
         removeAssigned(assigned, true, sai);
+        BF2_ASSERT_AS(current != 0, "sob != 0");
         current->removeAsPresentUnit(id, sai->m_side);
     }
     else if (current)
@@ -1717,6 +1833,10 @@ void SAI::BotInfo::remove(SAI* sai)
         if (sai->m_assignedBots.find(id) != sai->m_assignedBots.end())
             free(true, sai);
         current->removeAsPresentUnit(id, sai->m_side);
+    }
+    else
+    {
+        BF2_ASSERT(m_currentlyOccupiedSquare == -1);
     }
     std::set<int>::iterator it = sai->m_freeBots.find(id);
     if (it != sai->m_freeBots.end())
@@ -1737,41 +1857,72 @@ void SAI::BotInfo::occupy(AIStrategicObject* from, AIStrategicObject* to, SAI* s
 
 void SAI::BotInfo::assignToObject(std::set<int>::iterator& it, AIStrategicObject* object, bool attacker, SAI* sai)
 {
+    // AIDLL_r 0x10159C00.
+    BF2_ASSERT_AS(object != 0, "newOwner != 0");
+    BF2_ASSERT(m_currentlyOrderedSquare == -1);
+    BF2_ASSERT(m_currentlyOccupiedSquare != -1);
     m_currentlyOrderedSquare = object->getIndex();
     m_lastOrderedSquare = object->getIndex();
     m_double14 = static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getGameTime();
     AIStrategicObject* const current = AIStrategicObjectManager::getInstance()->getStrategicObject(m_currentlyOccupiedSquare);
+    BF2_ASSERT_AS(current != 0, "position != 0");
     if (attacker)
-        current->unregisterAvailableAttacker(it, sai->m_side);
+    {
+        const bool worked = current->unregisterAvailableAttacker(it, sai->m_side);
+        BF2_ASSERT(worked) << "Bot " << m_bot->getBotId() << " " << m_bot->getName()
+                           << " could not be unregistrered as an available attacker in " << current->getIndex();
+    }
     else
-        current->unregisterAvailableDefender(it, sai->m_side);
-    object->getAssignedUnits(sai->m_side).insert(m_bot->getBotId());
+    {
+        const bool worked = current->unregisterAvailableDefender(it, sai->m_side);
+        BF2_ASSERT(worked) << "Bot " << m_bot->getBotId() << " " << m_bot->getName()
+                           << " could not be unregistrered as an available defender in " << current->getIndex();
+    }
+    const bool worked = object->getAssignedUnits(sai->m_side).insert(m_bot->getBotId()).second;
+    BF2_ASSERT(worked);
 }
 
 void SAI::BotInfo::assignToObject(AIStrategicObject* object, bool attacker, SAI* sai)
 {
+    // AIDLL_r 0x1015D290.
+#if BF2_DEBUG_CHECKS
+    AIStrategicObject* const sob = AIStrategicObjectManager::getInstance()->getStrategicObject(m_currentlyOccupiedSquare);
+    BF2_ASSERT(sob != 0);
+    std::set<int>::iterator it = sob->getAvailableBots(attacker, sai->m_side).find(m_bot->getBotId());
+    BF2_ASSERT_AS(it != sob->getAvailableBots(attacker, sai->m_side).end(),
+                  "availIter != sob->getAvailableBots(attack, sai->m_side).end()");
+#else
+    // The same lookup without the named local, so the release build keeps its 1.50 code.
     std::set<int>::iterator it = AIStrategicObjectManager::getInstance()->getStrategicObject(m_currentlyOccupiedSquare)->
         getAvailableBots(attacker, sai->m_side).find(m_bot->getBotId());
+#endif
     assignToObject(it, object, attacker, sai);
 }
 
 void SAI::BotInfo::assign(bool attacker, SAI* sai)
 {
+    // AIDLL_r 0x1015D3D0.
     std::set<int>::iterator it = sai->m_freeBots.find(m_bot->getBotId());
+    BF2_ASSERT_AS(it != sai->m_freeBots.end(), "freeIter != sai->m_freeBots.end()");
     assign(it, attacker, sai);
 }
 
-void SAI::BotInfo::setAsDead(SAI*)
+void SAI::BotInfo::setAsDead(SAI* sai)
 {
     m_currentlyOrderedSquare = -1;
     m_lastOrderedSquare = -1;
     m_currentlyOccupiedSquare = -1;
     m_float10 = 0.0f;
+    // AIDLL_r 0x10157AB0.
+    BF2_ASSERT(sai->m_freeBots.find(m_bot->getBotId()) == sai->m_freeBots.end());
+    BF2_ASSERT(sai->m_assignedBots.find(m_bot->getBotId()) == sai->m_assignedBots.end());
 }
 
 void SAI::BotInfo::setAsFree(SAI* sai)
 {
-    sai->m_freeBots.insert(m_bot->getBotId());
+    // AIDLL_r 0x1015A790.
+    const bool worked = sai->m_freeBots.insert(m_bot->getBotId()).second;
+    BF2_ASSERT(worked) << "Insert failed for " << m_bot->getBotId();
 }
 
 // ELF 0x328EF0: with a suitable spawn group the bot enters its transition phase (+0x180),
@@ -1785,6 +1936,7 @@ void SAI::handleTeleportingBot(int botId)
     if (!group)
         return;
     m_bots[botId]->m_bot->setIsInTransitionPhase(true);
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Teleport Change."; // AIDLL_r 0x1015D860
     handleDeadBot(botId);
     m_bots[botId]->m_bot->getPlayer()->setSpawnGroup(group);
     static_cast<IAIGameEffector*>(CommonSingletonServer::m_iaiGameEffector)
@@ -1796,6 +1948,7 @@ bool SAI::updateStrategicObjects()
     const std::vector<AIStrategicObject*>& objects =
         AIStrategicObjectManager::getInstance()->getStrategicObjects();
     bool changed = false;
+    BF2_ASSERT(!objects.empty()) << "No strategic objects. This won't do."; // AIDLL_r 0x10154BB0
     if (m_flag1D0)
     {
         m_flag1CF = false;
@@ -1850,17 +2003,28 @@ void SAI::chooseStrategy()
 {
     float total = 0.0f;
     bool changed = false;
-    StrategyManager::getInstance()->isDebugEnabled();   // empty debug branch in the image
+    // AIDLL_r 0x1015BA90 keeps this result for its "was chosen" trace; the release image keeps
+    // only the call.
+    const bool debug = StrategyManager::getInstance()->isDebugEnabled();
     Strategy* const forced = StrategyManager::getInstance()->getForcedStrategy(m_side);
     if (forced)
     {
         forced->calculatePrerequisite(m_int1F4 ? m_stateB : m_stateA, m_int1F4 ? m_stateD : m_stateC,
                                       m_activeStrategy->strategy, m_side);
+        bool member = false;
         for (std::vector<StrategyContainer>::iterator it = m_strategies.begin(); it != m_strategies.end(); ++it)
+        {
             if (it->strategy == forced)
+            {
                 changeStrategy(it);
+                member = true;
+            }
+        }
+        BF2_ASSERT(member) << "Strategy " << forced->getName() << " does not belong to SAI " << m_side << ".";
         return;
     }
+    BF2_ASSERT(!m_strategies.empty())
+        << "Side " << m_side << " does not have any strategies assigned. This will crash the game.";
     for (std::vector<StrategyContainer>::iterator it = m_strategies.begin(); it != m_strategies.end(); ++it)
     {
         it->m_f04 = it->strategy->calculatePrerequisite(
@@ -1903,6 +2067,12 @@ void SAI::chooseStrategy()
     }
     if (it == m_strategies.end())
         --it;
+    if (debug)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << it->strategy->getName() << " was chosen as active strategy.";
+    }
+    BF2_ASSERT_AS(it->strategy != 0, "stratIter->strategy != 0")
+        << "SAI on side " << m_side << " has no valid strategy.";
     changeStrategy(it);
 }
 
@@ -1929,18 +2099,25 @@ void SAI::changeStrategy(std::vector<StrategyContainer>::iterator& it)
     StrategyContainer* const active = m_activeStrategy;
     active->m_i0C = 1;
     active->m_startTime = static_cast<float>(static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getGameTime());
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "STRATEGY CHANGED! Side: " << m_side << " New: " << it->strategy->getName()
+        << " at " << static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getGameTime(); // AIDLL_r 0x1015B8C0
 }
 
 // ELF 0x32FDF0. The occupied-set erase uses find() unchecked, as shipped.
 void SAI::BotInfo::free(AIStrategicObject* object, bool attacker, std::set<int>::iterator& it, SAI* sai)
 {
+    // AIDLL_r 0x1015A5A0.
     const int id = m_bot->getBotId();
+    BF2_ASSERT_AS(object != 0, "owner != 0");
     if (attacker)
         object->unregisterAvailableAttacker(it, sai->m_side);
     else
         object->unregisterAvailableDefender(it, sai->m_side);
-    sai->m_assignedBots.erase(sai->m_assignedBots.find(id));
-    sai->m_freeBots.insert(m_bot->getBotId());
+    const std::set<int>::iterator assignedIter = sai->m_assignedBots.find(id);
+    BF2_ASSERT(assignedIter != sai->m_assignedBots.end()) << id << " not assigned.";
+    sai->m_assignedBots.erase(assignedIter);
+    const bool worked = sai->m_freeBots.insert(m_bot->getBotId()).second;
+    BF2_ASSERT(worked) << "Insert failed for " << m_bot->getBotId();
 }
 
 // ELF 0x3299A0: every strategic object (no null check) applies the active strategy's
@@ -1956,8 +2133,16 @@ void SAI::modifyStrategicObjectsTemperatures()
 // ELF 0x32F290. The occupied-set find result is unused in the image.
 void SAI::BotInfo::occupy(std::set<int>::iterator& it, AIStrategicObject* from, AIStrategicObject* to, SAI* sai)
 {
+    // AIDLL_r 0x10157250.
+    BF2_ASSERT_AS(m_currentlyOccupiedSquare == from->getIndex(), "m_currentlyOccupiedSquare == oldSob->getId()")
+        << "Bot " << m_bot->getBotId() << " " << m_bot->getName() << " is occupying "
+        << m_currentlyOccupiedSquare << " not " << from->getIndex();
+    BF2_ASSERT_AS(it != from->getPresentUnits(sai->m_side).end(),
+                  "presentIter != oldSob->getPresentUnits(sai->m_side).end()")
+        << "Bot " << m_bot->getBotId() << " " << m_bot->getName() << " is not present at " << from->getIndex();
     const int id = m_bot->getBotId();
-    to->setAsPresentUnit(id, sai->m_side);
+    const bool worked = to->setAsPresentUnit(id, sai->m_side).second;
+    BF2_ASSERT(worked);
     bool moved = false;
     if (from->unregisterAvailableAttacker(id, sai->m_side))
     {
@@ -1969,10 +2154,16 @@ void SAI::BotInfo::occupy(std::set<int>::iterator& it, AIStrategicObject* from, 
         to->registerAvailableDefender(id, sai->m_side);
         moved = true;
     }
+    // AIDLL_r looks the bot up in each branch and asserts there; 1.50 shares the one lookup, so
+    // its two asserts are restored as one [INFERRED].
     if (moved)
-        (void)sai->m_assignedBots.find(id);
+    {
+        const std::set<int>::iterator assignedIter = sai->m_assignedBots.find(id);
+        BF2_ASSERT(assignedIter != sai->m_assignedBots.end()) << id << " is not assiged.";
+    }
     from->removeAsPresentUnit(it, sai->m_side);
     m_currentlyOccupiedSquare = to->getIndex();
+    BF2_ASSERT(m_currentlyOccupiedSquare != -1) << id << " occupies strange area.";
 }
 
 // ELF 0x32D910. Per strategic area (getType 0): a present bot whose equipment fits a neighbour
@@ -1998,6 +2189,7 @@ void SAI::updateBotPositions()
         for (unit = present.begin(); unit != present.end();)
         {
             Bot* const bot = bots->getBotFromId(*unit);
+            BF2_ASSERT(bot != 0) << *unit << " is not a valid bot."; // AIDLL_r 0x10158980
             Information* const information = informationManager->getInformation(bot->getCurrentEquipment());
             if (!information || !information->getUnit())
             {
@@ -2023,9 +2215,14 @@ void SAI::updateBotPositions()
                 }
             }
             if (best == *object)
+            {
                 ++unit;
+            }
             else
+            {
+                BF2_ASSERT_AS(m_bots[*unit] != 0, "m_bots[*presentIter] != 0") << *unit << " is an unregistrered bot.";
                 m_bots[*unit]->occupy(unit, *object, best, this);
+            }
         }
 
         const double now = static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getGameTime();
@@ -2062,15 +2259,21 @@ void SAI::updateBotPositions()
 
 void SAI::BotInfo::free(bool release, SAI* sai)
 {
+    // AIDLL_r 0x1015A330.
     const int id = m_bot->getBotId();
     AIStrategicObject* const object = AIStrategicObjectManager::getInstance()->getStrategicObject(m_currentlyOccupiedSquare);
+    BF2_ASSERT_AS(object != 0, "owner != 0");
     if (release)
     {
-        if (!object->unregisterAvailableAttacker(id, sai->m_side))
-            object->unregisterAvailableDefender(id, sai->m_side);
-        sai->m_assignedBots.erase(sai->m_assignedBots.find(id));
+        const bool worked = object->unregisterAvailableAttacker(id, sai->m_side) ||
+                            object->unregisterAvailableDefender(id, sai->m_side);
+        BF2_ASSERT(worked) << id;
+        const std::set<int>::iterator assignedIter = sai->m_assignedBots.find(id);
+        BF2_ASSERT(assignedIter != sai->m_assignedBots.end()) << id << " not assigned.";
+        sai->m_assignedBots.erase(assignedIter);
     }
-    sai->m_freeBots.insert(m_bot->getBotId());
+    const bool worked = sai->m_freeBots.insert(m_bot->getBotId()).second;
+    BF2_ASSERT(worked) << "Insert failed for " << m_bot->getBotId();
 }
 
 namespace {
@@ -2079,6 +2282,8 @@ namespace {
 IPIUnit* currentUnit(unsigned int botId)
 {
     Bot* const bot = IBotManager::instance->getBotFromId(botId);
+    // AIDLL_r 0x1015BFE0 asserts at each of its four inlined lookups; this helper is that lookup.
+    BF2_ASSERT(bot != 0) << static_cast<int>(botId) << " is not a valid bot.";
     Information* const information = informationManager->getInformation(bot->getCurrentEquipment());
     return information ? information->getUnit() : 0;
 }
@@ -2182,33 +2387,73 @@ void SAI::updateDistribution()
 
 void SAI::BotInfo::respawn(AIStrategicObject* object, SAI* sai)
 {
+    // AIDLL_r 0x101596A0.
+    BF2_ASSERT(m_currentlyOrderedSquare == -1) << "Bot " << m_bot->getBotId() << " " << m_bot->getName()
+                                               << " is ordered to " << m_currentlyOrderedSquare;
+    BF2_ASSERT(m_lastOrderedSquare == -1) << "Bot " << m_bot->getBotId() << " " << m_bot->getName()
+                                          << " was last ordered to " << m_lastOrderedSquare;
+    BF2_ASSERT(m_currentlyOccupiedSquare == -1) << "Bot " << m_bot->getBotId() << " " << m_bot->getName()
+                                                << " is occupying to " << m_currentlyOccupiedSquare;
     m_currentlyOccupiedSquare = object->getIndex();
-    object->setAsPresentUnit(m_bot->getBotId(), sai->m_side);
-    (void)sai->m_assignedBots.find(m_bot->getBotId());        // result unused in the image
-    sai->m_freeBots.insert(m_bot->getBotId());
+    const bool worked = object->setAsPresentUnit(m_bot->getBotId(), sai->m_side).second;
+    BF2_ASSERT(worked) << "Bot " << m_bot->getBotId() << " " << m_bot->getName() << " could not occupy "
+                       << m_currentlyOccupiedSquare;
+    // The lookup survives in the release image; only its assert is compiled out.
+    const std::set<int>::iterator assignedIter = sai->m_assignedBots.find(m_bot->getBotId());
+    BF2_ASSERT(assignedIter == sai->m_assignedBots.end()) << m_bot->getBotId() << " already assiged.";
+    const bool inserted = sai->m_freeBots.insert(m_bot->getBotId()).second;
+    BF2_ASSERT_AS(inserted, "worked") << "Insert failed for " << m_bot->getBotId();
 }
 
 void SAI::BotInfo::assign(std::set<int>::iterator& it, bool attacker, SAI* sai)
 {
+    // AIDLL_r 0x10159F80.
+    BF2_ASSERT(m_currentlyOrderedSquare == -1);
+    BF2_ASSERT(m_currentlyOccupiedSquare != -1);
+    BF2_ASSERT_AS(unsigned(*it) == m_bot->getBotId(), "unsigned(*freeIter) == m_bot->getBotId()");
+    BF2_ASSERT_AS(it != sai->m_freeBots.end(), "freeIter != sai->m_freeBots.end()");
     AIStrategicObject* const object = AIStrategicObjectManager::getInstance()->getStrategicObject(m_currentlyOccupiedSquare);
+    BF2_ASSERT_AS(object != 0, "position != 0");
     if (attacker)
-        object->registerAvailableAttacker(m_bot->getBotId(), sai->m_side);
+    {
+        const bool worked = object->registerAvailableAttacker(m_bot->getBotId(), sai->m_side);
+        BF2_ASSERT(worked);
+    }
     else
-        object->registerAvailableDefender(m_bot->getBotId(), sai->m_side);
+    {
+        const bool worked = object->registerAvailableDefender(m_bot->getBotId(), sai->m_side);
+        BF2_ASSERT(worked);
+    }
     sai->m_freeBots.erase(it++);
-    sai->m_assignedBots.insert(m_bot->getBotId());
+    const bool worked = sai->m_assignedBots.insert(m_bot->getBotId()).second;
+    BF2_ASSERT(worked);
+    BF2_ASSERT(m_currentlyOrderedSquare == -1);
 }
 
 void SAI::BotInfo::removeAssigned(AIStrategicObject* object, std::set<int>::iterator& it, bool release, SAI* sai)
 {
+    // AIDLL_r 0x10157690.
+    BF2_ASSERT_AS(m_currentlyOrderedSquare == object->getIndex(), "m_currentlyOrderedSquare == owner->getId()")
+        << m_bot->getBotId() << " " << m_currentlyOrderedSquare << " " << object->getIndex();
+    BF2_ASSERT_AS(it != object->getAssignedUnits(sai->m_side).end(),
+                  "assignedIter != owner->getAssignedUnits(sai->m_side).end()");
+    BF2_ASSERT_AS(object->getAssignedUnits(sai->m_side).end() !=
+                      object->getAssignedUnits(sai->m_side).find(m_bot->getBotId()),
+                  "owner->getAssignedUnits(sai->m_side).end() != owner->getAssignedUnits(sai->m_side).find(m_bot->getBotId())");
     object->getAssignedUnits(sai->m_side).erase(it++);
+    BF2_ASSERT_AS(object->getAssignedUnits(sai->m_side).end() ==
+                      object->getAssignedUnits(sai->m_side).find(m_bot->getBotId()),
+                  "owner->getAssignedUnits(sai->m_side).end() == owner->getAssignedUnits(sai->m_side).find(m_bot->getBotId())");
     if (release)
     {
-        sai->m_assignedBots.erase(sai->m_assignedBots.find(m_bot->getBotId()));
+        const std::set<int>::iterator assIter = sai->m_assignedBots.find(m_bot->getBotId());
+        BF2_ASSERT(assIter != sai->m_assignedBots.end()) << m_bot->getBotId() << " not assiged.";
+        sai->m_assignedBots.erase(assIter);
     }
     else
     {
         AIStrategicObject* const current = AIStrategicObjectManager::getInstance()->getStrategicObject(m_currentlyOccupiedSquare);
+        BF2_ASSERT_AS(current != 0, "sob != 0");
         if (current->isAttack(sai->m_side))
             current->registerAvailableAttacker(m_bot->getBotId(), sai->m_side);
         else
@@ -2553,6 +2798,7 @@ void SAI::categoryDistributeAttack(const std::vector<AIStrategicObject*>& object
             AIStrategicObject* const object = AIStrategicObjectManager::getInstance()->getStrategicObject(it->m_index);
             if (!object || !object->isAttack(m_side))
                 continue;
+            BF2_DEBUG_MESSAGE(DebugTypeDebug) << "OF from " << object->getIndex(); // AIDLL_r 0x1015ECF0
             released += object->releaseAssignedResources(m_side);
             if (released > 0)
                 return;
@@ -2633,6 +2879,11 @@ void SAI::categoryDistributeWithNoAreas(const std::vector<AIStrategicObject*>& o
         square.m_index = (*it)->getIndex();
         squares.push_back(square);
     }
+    // AIDLL_r 0x10158790 reports an empty list; the loop below then has nothing to do.
+    if (squares.empty())
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "No attack!";
+    }
     for (std::list<SquareInfo>::iterator it = squares.begin(); it != squares.end(); ++it)
     {
         AIStrategicObject* const object = AIStrategicObjectManager::getInstance()->getStrategicObject(it->m_index);
@@ -2682,6 +2933,7 @@ CommanderInterface* SAI::getCommanderInterface() const
 // (+0x68/+0x70/+0x78 now + 60, +0x80 now + 10, +0x88 zero), the squad manager reset, +0xAC set.
 bool SAI::reset()
 {
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "SAI being reseted."; // AIDLL_r 0x10155FB0
     for (std::vector<StrategyContainer>::iterator it = m_strategies.begin(); it != m_strategies.end(); ++it)
     {
         it->m_f04 = 0.0f;
@@ -2714,6 +2966,7 @@ bool SAI::reset()
     m_time88 = 0.0f;
     SquadManager::m_instance->reset();
     m_flagAC = true;
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "SAI reseted.";
     return true;
 }
 

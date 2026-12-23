@@ -258,6 +258,11 @@ from it behind the `BF2_DEBUG_CHECKS` define in `Code/BF2/Core/DebugChecks.h`:
 - `1` enables `BF2_ASSERT` and `BF2_ASSERT_AS`. A failed assert reports through
   `Debug(DebugTypeAssert, ...)`, which aborts unless the module's assert type is turned
   off. `BF2_PROFILE_SCOPE` times its scope while the profiler is enabled.
+  `BF2_DEBUG_MESSAGE(type)` restores the trace messages, which `AIDLL_r.dll` reports as
+  `DebugTypeDebug`; the debug settings for that type and the file's module decide
+  whether one is shown.
+- A few restored sites need a named local that the 1.50 code does not have. They keep the
+  1.50 expression in an `#else` branch, so the release code stays identical.
 
 Set the define for the whole image, for example `/DBF2_DEBUG_CHECKS=1` or
 `-DBF2_DEBUG_CHECKS=1` in the compile flags. Mixing values within one image is allowed
