@@ -87,7 +87,7 @@ BAPVariable<T>* newVariable(BAPContext* context, const T& value)
 // `1 << input` sign-extended to the 64-bit control mask (`movl %eax,%edx; sarl $0x1f,%edx`).
 unsigned long long inputMask(int input)
 {
-    return static_cast<unsigned long long>(static_cast<long long>(1 << input));
+    return static_cast<unsigned long long>(static_cast<long long>(static_cast<int>(1u << input)));
 }
 
 IAITerrain* terrain()
