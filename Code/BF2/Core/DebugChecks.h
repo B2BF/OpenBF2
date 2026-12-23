@@ -109,6 +109,21 @@ private:
     unsigned int* m_timerId;
 };
 
+// Starts and stops a profiler timer around a span that is not one C++ scope, as AIDLL_r does where
+// a loop body stops the timer on every exit path but keeps locals alive past it. The tests match
+// ProfilerScope: start while profilerClient is set and enabled, stop unless the id is still 1024.
+inline void profilerStartTimer(unsigned int& timerId, const char* name)
+{
+    if (profilerClient && profilerClient->getEnable())
+        profilerClient->startTimer(timerId, name, 0.0f);
+}
+
+inline void profilerStopTimer(unsigned int timerId)
+{
+    if (profilerClient && profilerClient->getEnable() && timerId != 1024)
+        profilerClient->stopTimer(timerId);
+}
+
 } // namespace hfe
 } // namespace dice
 
@@ -124,6 +139,18 @@ private:
         BF2_DEBUGCHECKS_JOIN(bf2ProfileTimerId, __LINE__), name)
 #else
 #define BF2_PROFILE_SCOPE(name) static_cast<void>(sizeof(name))
+#endif
+
+// Declares the function-local timer id for BF2_PROFILE_START and BF2_PROFILE_STOP, which time a
+// span by hand. Pair every exit from the span with a stop.
+#if BF2_DEBUG_CHECKS
+#define BF2_PROFILE_TIMER(id)       static unsigned int id = 1024
+#define BF2_PROFILE_START(id, name) ::dice::hfe::profilerStartTimer(id, name)
+#define BF2_PROFILE_STOP(id)        ::dice::hfe::profilerStopTimer(id)
+#else
+#define BF2_PROFILE_TIMER(id)       static_cast<void>(0)
+#define BF2_PROFILE_START(id, name) static_cast<void>(sizeof(name))
+#define BF2_PROFILE_STOP(id)        static_cast<void>(0)
 #endif
 
 #endif // CORE_DEBUGCHECKS_H

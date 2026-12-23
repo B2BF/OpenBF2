@@ -43,6 +43,7 @@
 #include "../AIBot/BotCallBack.h"            // death and spawn reports
 #include "../AIBot/BotSquad.h"               // the order forwarders
 #include "../../../AIInterface/BFKnowledge/IWeapon.h"   // actionHearing
+#include "../../../../Core/DebugChecks.h"
 
 namespace dice {
 namespace hfe {
@@ -215,15 +216,26 @@ void BotManager::actionExecutePlan(const double& slice)
     if (!m_planHalfToggle && (size & 1))
         --count;
 
+#if BF2_DEBUG_CHECKS
+    // AIDLL_r times the per-bot checks by hand: the timer stops on every exit from them, while
+    // the bot's name stays alive to the end of the iteration.
+    BF2_PROFILE_TIMER(checksTimer);
+#endif
     unsigned int processed = 0;
     while (processed < count)
     {
+#if BF2_DEBUG_CHECKS
+        BF2_PROFILE_START(checksTimer, "BotManager_actionExecutePlan_checks");
+#endif
         BotInfo* info = m_bots[m_planCursor];
         Bot* const bot = info->m_bot;
         if (!bot || bot->isDead() || bot->isDeactivated() || !bot->getSquadMember())
         {
             ++processed;
             m_planCursor = (m_planCursor + 1) % size;
+#if BF2_DEBUG_CHECKS
+            BF2_PROFILE_STOP(checksTimer);
+#endif
             continue;
         }
 
@@ -232,10 +244,21 @@ void BotManager::actionExecutePlan(const double& slice)
         Information* const information =
             informationManager->getInformation(info->m_bot->getCurrentEquipment());
         const std::string name = info->m_bot->getPlayer()->getName();   // unused in both images
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(!bot->isDead(), "!bot->isDead()") << "Dead bots should not execute plans!";
+#endif
         if (!information)
         {
+#if BF2_DEBUG_CHECKS
+            // AIDLL_r's text never closes the quote.
+            BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Bot is alive and has no equipment '" << name
+                                                << ", skipping update.";
+#endif
             ++processed;
             m_planCursor = (m_planCursor + 1) % size;
+#if BF2_DEBUG_CHECKS
+            BF2_PROFILE_STOP(checksTimer);
+#endif
             continue;
         }
 
@@ -265,6 +288,9 @@ void BotManager::actionExecutePlan(const double& slice)
                 ++processed;
                 m_planCursor = (m_planCursor + 1) % size;
                 bot->updatePlayerAction(false);
+#if BF2_DEBUG_CHECKS
+                BF2_PROFILE_STOP(checksTimer);
+#endif
                 continue;
             }
         }
@@ -274,6 +300,9 @@ void BotManager::actionExecutePlan(const double& slice)
         info->m_double24 += timer->getTimeIncrease();
         double time = timer->getUpdateTime();
         const bool inBudget = deadline > time;
+#if BF2_DEBUG_CHECKS
+        BF2_PROFILE_STOP(checksTimer);
+#endif
         if (inBudget)
         {
             const double noSlice = 0.0;
@@ -290,6 +319,15 @@ void BotManager::actionExecutePlan(const double& slice)
                 bot->m_playerInput->setInput(io::PIMouseLookY, 1.0f);
             }
         }
+#if BF2_DEBUG_CHECKS
+        else
+        {
+            BF2_DEBUG_MESSAGE(DebugTypeWarning) << "No plan executed for bot " << bot->getName();
+        }
+        BF2_ASSERT_AS(informationManager->getInformation(info->m_bot->getCurrentEquipment()),
+                      "informationManager->getInformation(botInfo->m_bot->getCurrentEquipment())")
+            << "WOW. Contact nearest Tobias Karlsson";
+#endif
 
         info->m_priority += m_lodLevelFullPriority;
         info->m_sensingPriority += m_lodLevelFullPriority;
@@ -380,6 +418,13 @@ void BotManager::actionDecisionMaking(const double& slice)
             Debug(DebugTypeError, "AI/AIDLL/AI/Main/BotManager.cpp", 1666, "") << "Unhandled lod.";
         }
         m_selectedBots.push_back(info);
+#if BF2_DEBUG_CHECKS
+        // AIDLL_r compares the priorities unsigned.
+        BF2_ASSERT_AS(m_unplanned->empty()
+                          || static_cast<unsigned>(m_unplanned->top()->m_priority)
+                                 <= static_cast<unsigned>(info->m_priority),
+                      "m_unplanned->empty() || m_unplanned->top()->m_priority <= botInfo->m_priority");
+#endif
     }
 
     unsigned int planned = 0;
@@ -402,6 +447,12 @@ void BotManager::actionDecisionMaking(const double& slice)
             Debug(DebugTypeError, "AI/AIDLL/AI/Main/BotManager.cpp", 1690, "") << "Unhandled lod.";
         }
         m_selectedBots.push_back(info);
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(m_planned->empty()
+                          || static_cast<unsigned>(m_planned->top()->m_priority)
+                                 <= static_cast<unsigned>(info->m_priority),
+                      "m_planned->empty() || m_planned->top()->m_priority <= botInfo->m_priority");
+#endif
     }
 
     if (m_selectedBots.empty())
@@ -611,6 +662,13 @@ void BotManager::actionSensing(const double& slice)
             Debug(DebugTypeError, "AI/AIDLL/AI/Main/BotManager.cpp", 1806, "") << "Unhandled lod.";
         }
         m_selectedBots.push_back(info);
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(m_sensingQueue->empty()
+                          || static_cast<unsigned>(m_sensingQueue->top()->m_sensingPriority)
+                                 <= static_cast<unsigned>(info->m_sensingPriority),
+                      "m_sensingQueue->empty() || m_sensingQueue->top()->m_sensingPriority <= "
+                      "botInfo->m_sensingPriority");
+#endif
         ++taken;
     }
 
@@ -797,6 +855,12 @@ void BotManager::setSensingQuotient(unsigned a, unsigned b)
         m_sensingQuotient        = quotient;
         m_sensingQuotientInverse = 1.0 - quotient;
     }
+#if BF2_DEBUG_CHECKS
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Total quotient cant be zero";
+    }
+#endif
 }
 
 // Normalizes three weights but stores only the first two fractions.
@@ -810,6 +874,12 @@ void BotManager::setSystemQuotient(unsigned a, unsigned b, unsigned c)
         m_systemDecisionMakingQuotient = static_cast<double>(a) / static_cast<double>(total);
         m_systemQuotient2              = static_cast<double>(b) / static_cast<double>(total);
     }
+#if BF2_DEBUG_CHECKS
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Total quotient cant be zero";
+    }
+#endif
 }
 
 // ELF 0x3DA7A0 (D1; recovered on the client track, docs/macos-c-singleplayer.md): reset, then the
@@ -849,6 +919,9 @@ int BotManager::getNumberOfDeactivedBots() const
 // ELF 0x3DB100
 Bot* BotManager::getBot(unsigned int index) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(index < m_bots.size());
+#endif
     return m_bots[index]->m_bot;
 }
 
@@ -921,6 +994,9 @@ bool BotManager::addBot(int playerId, int side, float* personality, IAIObject* o
     m_lastCreatedBot = 0;
     IAIPlayer* const player = static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory)
                                  ->getPlayerFromId(playerId);
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(player != 0, "aiPlayer != 0") << "No AIPlayer found for playerId: " << playerId;
+#endif
     IAIGameEffector* const effector = static_cast<IAIGameEffector*>(CommonSingletonServer::m_iaiGameEffector);
     if (object)
     {
@@ -928,7 +1004,12 @@ bool BotManager::addBot(int playerId, int side, float* personality, IAIObject* o
         if (currentVehicle != player->getDefaultVehicle())
             effector->exitVehicle(player);
         if (!object->isUnit())
+        {
+#if BF2_DEBUG_CHECKS
+            BF2_DEBUG_MESSAGE(DebugTypeDebug) << "No information on how to operate " << object->getName();
+#endif
             return exitAddBot(playerId);
+        }
         effector->enterVehicle(player, object);
     }
     IAIObject* const vehicle = player->getCurrentVehicle();
@@ -954,6 +1035,9 @@ bool BotManager::addBot(int playerId, int side, float* personality, IAIObject* o
     else
     {
         bot = static_cast<BotMain*>(m_preallocatedBots.front());
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(bot != 0, "newBot != 0") << "No bot.";
+#endif
         bot->setPlayer(player);
         bot->m_basicWeights = personality;
         bot->setSide(side);
@@ -970,7 +1054,12 @@ bool BotManager::addBot(int playerId, int side, float* personality, IAIObject* o
     bot->updateBot();
     Information* const information = informationManager->getInformation(bot->getCurrentEquipment());
     if (!information)
+    {
+#if BF2_DEBUG_CHECKS
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "No information!";
+#endif
         return exitAddBot(playerId);
+    }
     information->setStrength(information->getStrength() + 1.0f);
     bot->setWaypoints(checkPointer(new WPEmpty(information->getPosition())));
     m_bots.push_back(checkPointer(new BotInfo(bot)));
@@ -1002,6 +1091,9 @@ bool BotManager::addUnspawnedBot(int playerId, int side, float* personality)
             BotBehaviourManager::m_instance->getBehaviourId("Idle"))));
         IAIPlayer* const player = static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory)
                                      ->getPlayerFromId(playerId);
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(player != 0, "aiPlayer != 0") << "No AIPlayer found for playerId: " << playerId;
+#endif
         // BotMain storage is allocated before this nested BotMemory construction in both images.
         // Unlike the preallocation constructor, this path does not checkPointer the memory.
         bot = checkPointer(new BotMain(player, static_cast<unsigned int>(m_bots.size()),
@@ -1010,8 +1102,16 @@ bool BotManager::addUnspawnedBot(int playerId, int side, float* personality)
     else
     {
         bot = static_cast<BotMain*>(m_preallocatedBots.front());
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(bot != 0, "pNewBot != 0") << "No bot.";
+        IAIPlayer* const player = static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory)
+                                     ->getPlayerFromId(playerId);
+        BF2_ASSERT_AS(player != 0, "player != 0") << "No AIPlayer found for playerId: " << playerId;
+        bot->setPlayer(player);
+#else
         bot->setPlayer(static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory)
                            ->getPlayerFromId(playerId));
+#endif
         bot->setSide(side);
         bot->m_basicWeights = personality;
         float* const weights = checkPointer(new float[count]);
@@ -1059,16 +1159,25 @@ int BotManager::deactivateBot(int side)
             if (bot && bot->getSide() == side)
             {
                 index = i;
+#if BF2_DEBUG_CHECKS
+                found = true;
+#endif
                 break;
             }
         }
     }
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(found) << "Couldn't find a bot to deactivate";
+#endif
     static_cast<IAISettingsModifier*>(CommonSingletonServer::m_iaiSettingsModifier)
         ->setBotNameUnused(m_bots[index]->m_bot->getPlayer()->getName());
     m_deactivatedBots.push_back(index);
     m_botByPlayerId[m_bots[index]->m_bot->getPlayerId()] = -1;
     m_bots[index]->m_bot->getPlayer()->setPlayer(static_cast<world::IPlayer*>(0));
     m_bots[index]->m_bot->setAsDeactivated(true);
+#if BF2_DEBUG_CHECKS
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Tobester: deactivating " << static_cast<int>(index);
+#endif
     return static_cast<int>(index);
 }
 
@@ -1083,8 +1192,16 @@ int BotManager::deactivateBotFromPlayerId(int playerId)
         ->setBotNameUnused(bot->getPlayer()->getName());
     const unsigned int botId = bot->getBotId();
     if (!bot->isDead())
+    {
+#if BF2_DEBUG_CHECKS
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Tobester: deactivating " << playerId;
+#endif
         return -1;
+    }
     m_deactivatedBots.push_back(botId);
+#if BF2_DEBUG_CHECKS
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Tobester: deactivating " << playerId << " " << bot->getName();
+#endif
     bot->setAsDeactivated(true);
     bot->getPlayer()->setPlayer(static_cast<world::IPlayer*>(0));
     m_botByPlayerId[playerId] = -1;
@@ -1128,6 +1245,9 @@ bool BotManager::reactivateBot(int playerId, int side, const std::string& name)
 // ELF 0x3DB120: the object map's bot id, then that record's bot (a null record answers null).
 Bot* BotManager::getBot(IAIObject* object) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(object);
+#endif
     const std::map<IAIObject*, unsigned int>::const_iterator it = m_vehicleBots.find(object);
     if (it == m_vehicleBots.end())
         return 0;
@@ -1176,7 +1296,12 @@ void BotManager::setBotChangedVehicle(int playerId, IAIObject* vehicle)
     if (bot->isInTransitionPhase())
         return;
     if (bot->isDead())
+    {
+#if BF2_DEBUG_CHECKS
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Bot dead: " << bot->getName();
+#endif
         return;
+    }
     bot->updateBotVehicle(0);
     bot->updateBot();
     bot->invalidatePlan();
@@ -1185,6 +1310,10 @@ void BotManager::setBotChangedVehicle(int playerId, IAIObject* vehicle)
         const unsigned int botId = bot->getBotId();
         m_aiMain->getSAI(bot->getSide())->setBotHasChangedEquipment(botId);
     }
+#if BF2_DEBUG_CHECKS
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Bot Changed equipment: " << bot->getBotId() << " "
+                                      << bot->getName();
+#endif
 }
 
 // ELF 0x3E0340. The first object-map entry whose bot id equals the player id is dropped (the
@@ -1611,6 +1740,9 @@ void BotManager::resetStatistics()
 // ELF 0x3DFAF0: the same for one unchecked index (the records are reached through pointers).
 void BotManager::resetStatistics(unsigned int botIndex) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(botIndex < m_bots.size());
+#endif
     BotInfo* const info = m_bots[botIndex];
     info->m_behaviourUpdateCount = 0;
     info->m_word36 = 0;
@@ -1624,66 +1756,99 @@ void BotManager::resetStatistics(unsigned int botIndex) const
 // ELF 0x3DFB50 (+0x24), unchecked index.
 unsigned BotManager::getPlanExecutionUpdateCount(unsigned int botIndex) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(botIndex < m_bots.size());
+#endif
     return m_bots[botIndex]->m_word36;
 }
 
 // ELF 0x3DFB70 (+0x28), unchecked index.
 unsigned BotManager::getDecisionMakingUpdateCount(unsigned int botIndex) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(botIndex < m_bots.size());
+#endif
     return m_bots[botIndex]->m_word40;
 }
 
 // ELF 0x3DFB90 (+0x2C), unchecked index.
 unsigned BotManager::getSensingUpdateCount(unsigned int botIndex) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(botIndex < m_bots.size());
+#endif
     return m_bots[botIndex]->m_word44;
 }
 
 // ELF 0x3DFCC0 (+0x20), unchecked index.
 unsigned BotManager::getDecisionMakingBehaviourUpdateCount(unsigned int botIndex) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(botIndex < m_bots.size());
+#endif
     return m_bots[botIndex]->m_behaviourUpdateCount;
 }
 
 // ELF 0x3DFBB0 (+0x30), unchecked index.
 double BotManager::getPlanExecutionRunTime(unsigned int botIndex) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(botIndex < m_bots.size());
+#endif
     return m_bots[botIndex]->m_double48;
 }
 
 // ELF 0x3DFBD0 (+0x38), unchecked index.
 double BotManager::getDecisionMakingRunTime(unsigned int botIndex) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(botIndex < m_bots.size());
+#endif
     return m_bots[botIndex]->m_double56;
 }
 
 // ELF 0x3DFBF0 (+0x40), unchecked index.
 double BotManager::getSensingRunTime(unsigned int botIndex) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(botIndex < m_bots.size());
+#endif
     return m_bots[botIndex]->m_double64;
 }
 
 // ELF 0x3DFC10 (+0x14), unchecked index.
 bool BotManager::isPathfinding(unsigned int botIndex) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(botIndex < m_bots.size());
+#endif
     return m_bots[botIndex]->m_flag20;
 }
 
 // ELF 0x3DFC40 (+0x48), unchecked index.
 bool BotManager::getLastPathfindingSucceeded(unsigned int botIndex) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(botIndex < m_bots.size());
+#endif
     return m_bots[botIndex]->m_flag72;
 }
 
 // ELF 0x3DFC70 (+0x49), unchecked index.
 bool BotManager::getPathfindingStall(unsigned int botIndex) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(botIndex < m_bots.size());
+#endif
     return m_bots[botIndex]->m_flag73;
 }
 
 // ELF 0x3DFCA0 (+0x4C), unchecked index.
 double BotManager::getLastPathfindingRunTime(unsigned int botIndex) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(botIndex < m_bots.size());
+#endif
     return m_bots[botIndex]->m_double76;
 }
 
