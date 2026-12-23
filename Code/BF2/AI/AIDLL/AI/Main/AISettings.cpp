@@ -6,6 +6,7 @@
 #include <cstring>
 #include <ios>
 #include "../../../../Core/Debug.h"
+#include "../../../../Core/DebugChecks.h"
 #include "../../../../Core/ClassManager.h"
 #include "CommonSingletonServer.h"
 #include "AIMain.h"                                // IAIMain::spawnBots - setAutoSpawnBots' trigger
@@ -71,6 +72,10 @@ int AISettings::getNumberOfVehicles() const
 // ELF 0x3C0EF0.
 float* AISettings::getVehicleMods(int vehicleTypeId) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(m_vehicleMods[vehicleTypeId] != 0, "m_vehicleMods[vehicleTypeId] != 0")
+        << "Vehicle mod not set for vehicle of Id: " << vehicleTypeId; // AIDLL_r 0x100BD790
+#endif
     return m_vehicleMods[vehicleTypeId];
 }
 
@@ -158,7 +163,12 @@ int AISettings::getVehicle(const std::string& name) const
     // (!) guarded, and the sibling below is not. Same map type, same find, opposite discipline.
     const std::map<std::string, int>::const_iterator i = m_vehicleIdMap.find(name);
     if (i == m_vehicleIdMap.end())
+    {
+#if BF2_DEBUG_CHECKS
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Vehicle " << name << " is unknown."; // AIDLL_r 0x100BE8A0
+#endif
         return -1;
+    }
     return i->second;
 }
 
@@ -166,8 +176,20 @@ int AISettings::getVehicle(const std::string& name) const
 // ELF 0x3BF500.
 const std::string& AISettings::getVehicleClusterMapping(const std::string& name) const
 {
+#if BF2_DEBUG_CHECKS
+    // AIDLL_r 0x100BE960 checks both lookups and still uses them.
+    const std::map<std::string, int>::const_iterator resV = m_vehicleIdMap.find(name);
+    BF2_ASSERT_AS(resV != m_vehicleIdMap.end(), "resV != m_vehicleIdMap.end()")
+        << name << " does not exist. Mapping cannot be found.";
+    const int mappedId = m_clusterCostTypes[resV->second];
+    BF2_ASSERT_AS(mappedId != -1 && size_t(mappedId) < m_vehicleNames.size(),
+                  "mappedId != -1 && size_t(mappedId) < m_vehicleNames.size()")
+        << name << " not propperly mapped.";
+    return m_vehicleNames[mappedId];
+#else
     const int vehicle = m_vehicleIdMap.find(name)->second;
     return m_vehicleNames[m_clusterCostTypes[vehicle]];
+#endif
 }
 
 // ELF 0x3BF570.
@@ -198,7 +220,14 @@ int AISettings::getVehicleGroup(int index) const
 int AISettings::getVehicleGroup(const std::string& name) const
 {
     // Requires an existing group name; the lookup result is dereferenced without checking end().
+#if BF2_DEBUG_CHECKS
+    const std::map<std::string, int>::const_iterator groupIter = m_namesToVehicleGroups.find(name);
+    BF2_ASSERT_AS(groupIter != m_namesToVehicleGroups.end(), "groupIter != m_namesToVehicleGroups.end()")
+        << name << " is an unknown group."; // AIDLL_r 0x100BED20
+    return groupIter->second;
+#else
     return m_namesToVehicleGroups.find(name)->second;
+#endif
 }
 
 // ELF 0x3C09E0.
@@ -254,6 +283,10 @@ ISensingAgentPattern* AISettings::getSensingAgentPattern(int id) const
 // ELF 0x3C0E70.
 ISensingAgentPattern* AISettings::getSensingAgentNullPattern() const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(m_nullPattern != 0, "m_nullPattern != 0")
+        << "Sensing agent Null pattern not defined!"; // AIDLL_r 0x100BA3F0
+#endif
     return m_nullPattern;
 }
 
@@ -273,7 +306,15 @@ bool AISettings::isValidMaterial(int vehicle, unsigned char material) const
 // ELF 0x3C1110.
 float AISettings::getVehicleMaterialCost(const std::string& name, unsigned char material) const
 {
+#if BF2_DEBUG_CHECKS
+    const int vehicle = getVehicle(name);
+    BF2_ASSERT_AS(vehicle >= 0 && unsigned(vehicle) < m_materialManagers.size(),
+                  "vehicle >= 0 && uint(vehicle) < m_materialManagers.size()")
+        << name << " is not defined."; // AIDLL_r 0x100BD950
+    return m_materialManagers[vehicle]->getMaterialCost(material);
+#else
     return m_materialManagers[getVehicle(name)]->getMaterialCost(material);
+#endif
 }
 
 // ELF 0x3C10D0.
@@ -317,7 +358,20 @@ void AISettings::setVehicleMods(int vehicle, float* mods)
 // ELF 0x3BF730.
 void AISettings::addBehaviour(int vehicleTypeId, int behaviourId, BotBehaviour* behaviour)
 {
+#if BF2_DEBUG_CHECKS
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << vehicleTypeId << "  " << behaviourId << " "
+                                      << static_cast<const void*>(behaviour); // AIDLL_r 0x100C2980
+#endif
     prepareBehaviourPool(vehicleTypeId, behaviourId);
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_behaviourPool.size()), "vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_behaviourPool.size())")
+        << "Bad vehicle type index: " << vehicleTypeId;
+    BF2_ASSERT_AS(behaviourId >= 0 && behaviourId < static_cast<int>(m_behaviourPool[vehicleTypeId].size()),
+                  "behaviourId >= 0 && behaviourId < static_cast<int>(m_behaviourPool[vehicleTypeId].size())")
+        << "Bad behaviour index: " << behaviourId;
+    BF2_ASSERT_AS(m_behaviourPool[vehicleTypeId][behaviourId] == 0, "m_behaviourPool[vehicleTypeId][behaviourId] == 0")
+        << "Behaviour " << behaviourId << " for vehicle type " << vehicleTypeId << " has already been set";
+#endif
     m_behaviourPool[vehicleTypeId][behaviourId] = behaviour;
 }
 
@@ -325,6 +379,15 @@ void AISettings::addBehaviour(int vehicleTypeId, int behaviourId, BotBehaviour* 
 void AISettings::setDefaultBehaviour(int vehicleTypeId, int behaviourId)
 {
     prepareBehaviourPool(vehicleTypeId, behaviourId);
+#if BF2_DEBUG_CHECKS
+    // AIDLL_r 0x100C2C20.
+    BF2_ASSERT_AS(vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_behaviourPool.size()), "vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_behaviourPool.size())")
+        << "Bad vehicle type index: " << vehicleTypeId;
+    BF2_ASSERT_AS(behaviourId >= 0 && behaviourId < static_cast<int>(m_behaviourPool[vehicleTypeId].size()),
+                  "behaviourId >= 0 && behaviourId < static_cast<int>(m_behaviourPool[vehicleTypeId].size())")
+        << "Bad behaviour index: " << behaviourId;
+    BF2_ASSERT_AS(m_behaviourPool[vehicleTypeId][behaviourId] != 0, "m_behaviourPool[vehicleTypeId][behaviourId] != 0");
+#endif
     m_defaultBehaviour[vehicleTypeId] = behaviourId;
 }
 
@@ -332,6 +395,11 @@ void AISettings::setDefaultBehaviour(int vehicleTypeId, int behaviourId)
 void AISettings::addInterpreterEntry(int vehicleTypeId, BAPEntry* entry)
 {
     preparePlanInterpreterPool(vehicleTypeId);
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_planInterpreterPool.size()),
+                  "vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_planInterpreterPool.size())")
+        << "Bad vehicle type index: " << vehicleTypeId; // AIDLL_r 0x100C0DF0
+#endif
     static_cast<BAPInterpreter*>(m_planInterpreterPool[vehicleTypeId])->addEntry(entry);
 }
 
@@ -339,6 +407,11 @@ void AISettings::addInterpreterEntry(int vehicleTypeId, BAPEntry* entry)
 void AISettings::addInterpreterEntry(int vehicleTypeId, BotLodLevel lod, BAPEntry* entry)
 {
     preparePlanInterpreterPool(vehicleTypeId);
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_planInterpreterPool.size()),
+                  "vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_planInterpreterPool.size())")
+        << "Bad vehicle type index: " << vehicleTypeId; // AIDLL_r 0x100C0EC0
+#endif
     static_cast<BAPInterpreter*>(m_planInterpreterPool[vehicleTypeId])->addEntry(lod, entry);
 }
 
@@ -346,6 +419,11 @@ void AISettings::addInterpreterEntry(int vehicleTypeId, BotLodLevel lod, BAPEntr
 void AISettings::removeInterpreterEntry(int vehicleTypeId, BotLodLevel lod, BAPEntry* entry)
 {
     preparePlanInterpreterPool(vehicleTypeId);
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_planInterpreterPool.size()),
+                  "vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_planInterpreterPool.size())")
+        << "Bad vehicle type index: " << vehicleTypeId; // AIDLL_r 0x100C0F90
+#endif
     static_cast<BAPInterpreter*>(m_planInterpreterPool[vehicleTypeId])->removeEntry(lod, entry);
 }
 
@@ -353,6 +431,13 @@ void AISettings::removeInterpreterEntry(int vehicleTypeId, BotLodLevel lod, BAPE
 void AISettings::activateDefaultInterpreter(int vehicleTypeId, BAPStatementType type, BotLodLevel lod)
 {
     preparePlanInterpreterPool(vehicleTypeId);
+    // [INFERRED] AIDLL_r 0x100C1060 checks before preparing the pool, so its first activation for a
+    // new vehicle would fail the check; 1.50 prepares first, and the check follows as in the siblings.
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_planInterpreterPool.size()),
+                  "vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_planInterpreterPool.size())")
+        << "Bad vehicle type index: " << vehicleTypeId; // AIDLL_r 0x100C1060
+#endif
     static_cast<BAPInterpreter*>(m_planInterpreterPool[vehicleTypeId])->activateEntry(type, lod);
 }
 
@@ -360,6 +445,18 @@ void AISettings::activateDefaultInterpreter(int vehicleTypeId, BAPStatementType 
 void AISettings::addGenerator(int vehicleTypeId, int behaviourId, PlanGenerator* generator)
 {
     preparePlanGeneratorPool(vehicleTypeId, behaviourId);
+#if BF2_DEBUG_CHECKS
+    // AIDLL_r 0x100C2DD0.
+    BF2_ASSERT_AS(vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_planGeneratorPool.size()), "vehicleTypeId >= 0 && vehicleTypeId < static_cast<int>(m_planGeneratorPool.size())")
+        << "Bad vehicle type index: " << vehicleTypeId;
+    BF2_ASSERT_AS(behaviourId >= 0 && behaviourId < static_cast<int>(m_planGeneratorPool[vehicleTypeId].size()),
+                  "behaviourId >= 0 && behaviourId < static_cast<int>(m_planGeneratorPool[vehicleTypeId].size())")
+        << "Bad behaviour index: " << behaviourId;
+    BF2_ASSERT_AS(m_planGeneratorPool[vehicleTypeId][behaviourId] == 0,
+                  "m_planGeneratorPool[vehicleTypeId][behaviourId] == 0")
+        << "Plan generator for behaviour " << behaviourId << " for vehicle type " << vehicleTypeId
+        << " has already been set";
+#endif
     m_planGeneratorPool[vehicleTypeId][behaviourId] = generator;
 }
 
@@ -370,6 +467,10 @@ void AISettings::prepareBehaviourPool(int vehicleTypeId, int behaviourId)
 {
     if (static_cast<int>(m_behaviourPool.size()) <= vehicleTypeId)
         m_behaviourPool.resize(vehicleTypeId + 1, std::vector<BotBehaviour*>());
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(behaviourId < m_behaviourCount, "behaviourId < m_behaviourCount")
+        << "Behaviour Id " << behaviourId << " is larger than allowed max " << m_behaviourCount; // AIDLL_r 0x100C2690
+#endif
     std::vector<BotBehaviour*>& behaviours = m_behaviourPool[vehicleTypeId];
     if (static_cast<int>(behaviours.size()) <= behaviourId)
         behaviours.resize(m_behaviourCount, 0);
@@ -384,6 +485,10 @@ void AISettings::preparePlanGeneratorPool(int vehicleTypeId, int behaviourId)
     if (static_cast<int>(m_planGeneratorPool.size()) <= vehicleTypeId)
         m_planGeneratorPool.resize(vehicleTypeId + 1, std::vector<PlanGenerator*>());
     prepareVehicleGroup(vehicleTypeId);
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(behaviourId < m_behaviourCount, "behaviourId < m_behaviourCount")
+        << "Behaviour Id " << behaviourId << " is larger than allowed max " << m_behaviourCount; // AIDLL_r 0x100C2800
+#endif
     std::vector<PlanGenerator*>& generators = m_planGeneratorPool[vehicleTypeId];
     if (static_cast<int>(generators.size()) <= behaviourId)
         generators.resize(m_behaviourCount, 0);
@@ -468,7 +573,12 @@ void AISettings::setRespawnAllowed(bool allowed)
 void AISettings::setVehicle(const std::string& name)
 {
     const int id = static_cast<int>(m_vehicleIdMap.size());
+#if BF2_DEBUG_CHECKS
+    const bool inserted = m_vehicleIdMap.insert(std::make_pair(name, id)).second;
+    BF2_ASSERT_AS(inserted, "res.second") << "Vehicle " << name << " already defined."; // AIDLL_r 0x100C12A0
+#else
     m_vehicleIdMap.insert(std::make_pair(name, id));
+#endif
     m_vehicleNames.push_back(name);
     m_materialManagers.push_back(checkPointer(new MaterialManager));
     m_clusterCostTypes.push_back(-1);
@@ -479,9 +589,21 @@ void AISettings::setVehicle(const std::string& name)
 void AISettings::setVehicleClusterMapping(const std::string& vehicle,
                                           const std::string& clusterVehicle)
 {
+#if BF2_DEBUG_CHECKS
+    // AIDLL_r 0x100BEAD0 reports a missing name and still makes the mapping.
+    const std::map<std::string, int>::const_iterator resV = m_vehicleIdMap.find(vehicle);
+    BF2_ASSERT_AS(resV != m_vehicleIdMap.end(), "resV != m_vehicleIdMap.end()")
+        << vehicle << " does not exist. Mapping will not be made.";
+    const int vehicleId = resV->second;
+    const std::map<std::string, int>::const_iterator resM = m_vehicleIdMap.find(clusterVehicle);
+    BF2_ASSERT_AS(resM != m_vehicleIdMap.end(), "resM != m_vehicleIdMap.end()")
+        << clusterVehicle << " does not exist. Mapping will not be made.";
+    m_clusterCostTypes[vehicleId] = resM->second;
+#else
     const int vehicleId = m_vehicleIdMap.find(vehicle)->second;
     const int clusterVehicleId = m_vehicleIdMap.find(clusterVehicle)->second;
     m_clusterCostTypes[vehicleId] = clusterVehicleId;
+#endif
 }
 
 // Retail uses resize rather than push_back and ignores duplicates.
@@ -543,7 +665,13 @@ void AISettings::setDraw(bool draw)
 void AISettings::setSensingAgentPatternName(const std::string& name)
 {
     const int index = static_cast<int>(m_sensingAgentPatternIds.size());
+#if BF2_DEBUG_CHECKS
+    const bool inserted = m_sensingAgentPatternIds.insert(std::pair<const std::string, int>(name, index)).second;
+    BF2_ASSERT_AS(inserted, "res.second")
+        << "Sensing pattern name " << name << " already defined."; // AIDLL_r 0x100BFD90
+#else
     m_sensingAgentPatternIds.insert(std::pair<const std::string, int>(name, index));
+#endif
 }
 
 // ELF 0x3C0D80.
@@ -555,7 +683,13 @@ void AISettings::setSensingAgentNullPattern(ISensingAgentPattern* pattern)
 // ELF 0x3C0DA0: insert_unique(vehicle, pattern) into the +0x6C map.
 void AISettings::addSensingAgentPattern(int vehicle, ISensingAgentPattern* pattern)
 {
+#if BF2_DEBUG_CHECKS
+    const bool inserted = m_sensingAgentPatterns.insert(std::pair<const int, ISensingAgentPattern*>(vehicle, pattern)).second;
+    BF2_ASSERT_AS(inserted, "res.second")
+        << "Sensing pattern for vehicle type " << vehicle << " already added."; // AIDLL_r 0x100BFEA0
+#else
     m_sensingAgentPatterns.insert(std::pair<const int, ISensingAgentPattern*>(vehicle, pattern));
+#endif
 }
 
 // ELF 0x3C0FF0.
@@ -569,7 +703,15 @@ void AISettings::setVehicleMaterialCost(const std::string& vehicle,
                                         unsigned char material,
                                         float cost)
 {
+#if BF2_DEBUG_CHECKS
+    const int vehicleId = getVehicle(vehicle);
+    BF2_ASSERT_AS(vehicleId >= 0 && unsigned(vehicleId) < m_materialManagers.size(),
+                  "vehicle >= 0 && uint(vehicle) < m_materialManagers.size()")
+        << vehicle << " is not defined."; // AIDLL_r 0x100BD840
+    m_materialManagers[vehicleId]->setMaterialCost(material, cost);
+#else
     m_materialManagers[getVehicle(vehicle)]->setMaterialCost(material, cost);
+#endif
 }
 
 // Adds a name to the bot-name roster used by getBotName.
