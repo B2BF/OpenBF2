@@ -18,6 +18,7 @@
 #include "../../Main/AIPathfinding.h"   // getPortalCost, isValidClusterType
 #include "../../Main/IAIPathfinding.h"
 #include "../../../../../IO/File/File.h"
+#include "../../../../../Core/DebugChecks.h"
 
 namespace dice {
 namespace hfe {
@@ -47,6 +48,10 @@ void ClusterGraph::readGTSDataFromFile(QuadTree* tree, io::File& file)
             doublePolygon->m_cluster = i;
         }
         m_polygonCount += count;
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(m_polygonCount <= tree->m_numberOfPolygons, "m_polygonCount <= polygonsInQuadTree")
+            << "Index out of bounds"; // AIDLL_r 0x10179F30
+#endif
     }
 }
 
@@ -100,6 +105,10 @@ void ClusterGraph::createPortals(int map, QuadTree* tree, float)
             MaterialManager* materials = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings)
                 ->getVehicleMaterialManager(type->second);
             cluster.m_numberOfPortals = static_cast<unsigned short>(found->second.size());
+#if BF2_DEBUG_CHECKS
+            BF2_ASSERT_AS(cluster.m_numberOfPortals <= 20, "cluster.m_numberOfPortals <= 20")
+                << "Lots of portals in cluster: " << cluster.m_numberOfPortals; // AIDLL_r 0x10184B10
+#endif
             for (std::list<ClusterPortalBuildInfo>::const_iterator p = found->second.begin();
                  p != found->second.end(); ++p, ++portalIndex)
             {
@@ -160,6 +169,16 @@ void ClusterGraph::createPortals(int map, QuadTree* tree, float)
                 }
                 portal.m_neighbourCluster = p->neighbour;
                 portal.m_polygon = polygon;
+#if BF2_DEBUG_CHECKS
+                // AIDLL_r 0x10184B10 checks both ways of finding the portal here.
+                BF2_ASSERT_AS(!(std::fabs(portal.m_position.x) <= FLT_EPSILON
+                                && std::fabs(portal.m_position.y) <= FLT_EPSILON
+                                && std::fabs(portal.m_position.z) <= FLT_EPSILON),
+                              "m_clusterPortals[portalIndex].middleVertex != Vec3::getZero()")
+                    << "Zero middle vertex.";
+                BF2_ASSERT_AS(portal.m_polygon < 100000, "m_clusterPortals[portalIndex].polygon < 100000")
+                    << "Polygon is supiciously big: " << portal.m_polygon;
+#endif
             }
         }
     }
@@ -200,6 +219,10 @@ void ClusterGraph::buildClusterEdges(const Cluster& cluster, unsigned short clus
                         found->second.insert(std::make_pair(neighbour->cluster, 1U));
                     else if (++entry->second > 2)
                     {
+#if BF2_DEBUG_CHECKS
+                        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Cluster: " << clusterId << " Border vertex count for " << vertex
+                           << " larger than two for neighbour cluster " << neighbour->cluster; // AIDLL_r 0x10183040
+#endif
                         printClusterInfo(clusterId, tree, false);
                         Debug(DebugTypeError, "AI/AIDLL/AI/AIPathFinding/Cluster/ClusterGraph.cpp",
                               endpoint == 0 ? 510 : 539, "") << "Bailing out!";
@@ -304,10 +327,28 @@ void ClusterGraph::buildPortalsFromClusterEdges(unsigned short cluster, QuadTree
                 }
                 if (complete) break;
                 if (progressed) continue;
+#if BF2_DEBUG_CHECKS
+                // AIDLL_r 0x10181950 dumps every border vertex before bailing out.
+                BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Both vertices not set for neighbour cluster " << group->first;
+                for (VertexClusterEdges::const_iterator v = vertices.begin(); v != vertices.end(); ++v)
+                {
+                    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Vertex index " << v->first;
+                    for (std::map<unsigned short, unsigned int>::const_iterator c = v->second.begin(); c != v->second.end(); ++c)
+                    {
+                        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Neighbour cluster " << c->first << ", count " << c->second;
+                    }
+                }
+                BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Current cluster:";
+                printClusterInfo(cluster, tree, false);
+                BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Neighbour cluster:";
+                printClusterInfo(group->first, tree, false);
+#else
+                // The release build keeps the walk without its reports.
                 for (VertexClusterEdges::const_iterator v = vertices.begin(); v != vertices.end(); ++v)
                     for (std::map<unsigned short, unsigned int>::const_iterator c = v->second.begin(); c != v->second.end(); ++c) {}
                 printClusterInfo(cluster, tree, false);
                 printClusterInfo(group->first, tree, false);
+#endif
                 Debug(DebugTypeError, "AI/AIDLL/AI/AIPathFinding/Cluster/ClusterGraph.cpp", 756, "") << "Bailing out!";
                 break;
             }
@@ -325,6 +366,10 @@ void ClusterGraph::buildPortalsFromClusterEdges(unsigned short cluster, QuadTree
     else
         Debug(DebugTypeError, "AI/AIDLL/AI/AIPathFinding/Cluster/ClusterGraph.cpp", 782, "")
             << "Could not find any portals for cluster: " << static_cast<unsigned long>(cluster);
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(output.size(), "clusterPortals.size()")
+        << "Could not find any portals for cluster: " << cluster; // AIDLL_r 0x10181950
+#endif
 }
 
 // ELF 0x318270. The portal index argument is unused.
@@ -677,9 +722,17 @@ void ClusterGraph::fixClusterGraphConnectivity(std::list<OptPolygon*>& mesh, boo
                     unconnected = m_clusterPolygons[first + j];
                     break;
                 }
+#if BF2_DEBUG_CHECKS
+            BF2_ASSERT_AS(unconnected != 0xFFFFFFFF, "polygonToMoveIndex != invalidPolygonId")
+                << "Couldn't find polygonToMoveIndex in fixClusterGraphConnectivity()"; // AIDLL_r 0x1017FE10
+#endif
             OptPolygon* seed = 0;
             for (std::list<OptPolygon*>::iterator q = mesh.begin(); q != mesh.end(); ++q)
                 if ((*q)->m_index == unconnected) { seed = *q; break; }
+#if BF2_DEBUG_CHECKS
+            BF2_ASSERT_AS(seed != 0, "polygonToMove != 0")
+                << "polygonToMove is NULL in fixClusterGraphConnectivity()"; // AIDLL_r 0x1017FE10
+#endif
             std::set<unsigned int> selected;
             selected.insert(unconnected);
             for (unsigned int edge = 0; edge < seed->m_numberOfVertices; ++edge)
@@ -852,6 +905,18 @@ void ClusterGraph::readFromFile(io::File& file)
             m_portalCosts = 0;
         }
     }
+#if BF2_DEBUG_CHECKS
+    // AIDLL_r 0x1017A0D0.
+    else if (version < 5)
+    {
+        BF2_ASSERT_AS(false, "false")
+            << "Cluster file (.clb) is not up to date. Reload GTS-data end save new quadtree-files for this level.";
+    }
+    else
+    {
+        BF2_ASSERT_AS(false, "false") << "Cluster file (.clb) is newer than your build. Update to latest build.";
+    }
+#endif
 }
 
 // ELF 0x314E10. An out-of-range polygon dereferences null, as in retail.
@@ -948,7 +1013,12 @@ void ClusterGraph::getClusterPortals(unsigned short cluster, unsigned short cost
                                      std::list<ClusterPortal*>& portals) const
 {
     if (cluster >= m_numberOfClusters)
+    {
+#if BF2_DEBUG_CHECKS
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Cluster index out of bounds"; // AIDLL_r 0x1017E2F0
+#endif
         return;
+    }
     const Cluster& record = m_clusters[cluster];
     for (unsigned short i = 0; i < record.m_numberOfPortals; ++i)
         portals.push_back(
@@ -1045,7 +1115,12 @@ bool ClusterGraph::updatePortalCosts(unsigned int& resource,
             state.second = static_cast<unsigned short>(previous + 2);
         }
     }
+#if BF2_DEBUG_CHECKS
+    const bool success = pathfinding->acquireResource(resource, 1234);
+    BF2_ASSERT(success) << "Failed to re acquire resource."; // AIDLL_r 0x1017E960
+#else
     pathfinding->acquireResource(resource, 1234);
+#endif
     return false;
 }
 
@@ -1139,6 +1214,11 @@ void ClusterGraph::calculatePortalCosts(int map, unsigned int island)
                     const float cost = getCostBetweenClustersPortals(
                         static_cast<unsigned short>(cluster), i, j,
                         static_cast<unsigned short>(costType));
+#if BF2_DEBUG_CHECKS
+                    BF2_ASSERT_AS(distance <= cost + 1.f || cost < 0, "dist <= (cost + 1.f) || cost < 0")
+                        << cluster << " " << i << " " << j << " " << costType << " " << cost << " "
+                        << distance; // AIDLL_r 0x101839A0
+#endif
                     (void)distance;
                     (void)cost;
                 }
@@ -1229,6 +1309,9 @@ bool ClusterGraph::validateClusterGraphConnectivity(QuadTree* quadTree, bool ver
         }
         if (members != count)
         {
+#if BF2_DEBUG_CHECKS
+            BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Cluster " << cluster << " is split!"; // AIDLL_r 0x101780F0
+#endif
             printClusterInfo(cluster, quadTree, verbose);
             Debug(DebugTypeError, "AI/AIDLL/AI/AIPathFinding/Cluster/ClusterGraph.cpp", 1578, "")
                 << "Bailing out in validateClusterGraphConnectivity()!";
@@ -1239,7 +1322,7 @@ bool ClusterGraph::validateClusterGraphConnectivity(QuadTree* quadTree, bool ver
 
 // ELF 0x31C080. Reports the cluster id; the walk over its polygons reads each corner index and
 // neighbour without printing them.
-void ClusterGraph::printClusterInfo(unsigned short cluster, QuadTree* quadTree, bool) const
+void ClusterGraph::printClusterInfo(unsigned short cluster, QuadTree* quadTree, bool doubles) const
 {
     if (cluster >= m_numberOfClusters)
         return;
@@ -1255,11 +1338,44 @@ void ClusterGraph::printClusterInfo(unsigned short cluster, QuadTree* quadTree, 
     {
         const unsigned int polygon = m_clusterPolygons[first + i];
         const Polygon* const candidate = quadTree->getPolygon(polygon);
+#if BF2_DEBUG_CHECKS
+        // AIDLL_r 0x10175A40 prints each corner and its neighbour; `doubles` picks the GTS vertices.
+        BF2_ASSERT_AS(candidate->cluster == cluster, "p->cluster == cId") << "Polygon not in right cluster!";
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Polygon " << polygon << " has vertices: ";
+        for (unsigned char edge = 0; edge < candidate->vertexCount; ++edge)
+        {
+            const unsigned int vertex = quadTree->getVertexIndexForPolygon(polygon, edge);
+            const Polygon* const neighbour
+                = quadTree->getPolygon(quadTree->getNeighbourOfPolygon(polygon, edge));
+            if (doubles)
+            {
+                const DoubleVec3& v = quadTree->m_array84[vertex];
+                BF2_DEBUG_MESSAGE(DebugTypeDebug) << static_cast<int>(edge) << " " << vertex << " "
+                                                  << v.x << ' ' << v.y << ' ' << v.z;
+            }
+            else
+            {
+                const Vec3& v = quadTree->m_vertices[vertex];
+                BF2_DEBUG_MESSAGE(DebugTypeDebug) << static_cast<int>(edge) << " " << vertex << " "
+                                                  << v.x << ' ' << v.y << ' ' << v.z;
+            }
+            if (neighbour)
+            {
+                BF2_DEBUG_MESSAGE(DebugTypeDebug) << " " << "neighbour cluster " << neighbour->cluster;
+            }
+            else
+            {
+                BF2_DEBUG_MESSAGE(DebugTypeDebug) << " " << "neighbour cluster -";
+            }
+        }
+#else
+        // The release build keeps the walk without its reports.
         for (unsigned char edge = 0; edge < candidate->vertexCount; ++edge)
         {
             quadTree->getVertexIndexForPolygon(polygon, edge);
             quadTree->getPolygon(quadTree->getNeighbourOfPolygon(polygon, edge));
         }
+#endif
     }
 }
 
