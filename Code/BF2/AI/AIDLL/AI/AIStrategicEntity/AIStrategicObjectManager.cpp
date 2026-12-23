@@ -23,6 +23,7 @@
 #include "../Main/CommonSingletonServer.h"
 #include "../Main/IAIPathfinding.h"
 #include "../Main/AIStreamOperators.h"                // StrategicObjectType names
+#include "../../../../Core/DebugChecks.h"
 #include "../../../../Core/StringUtil.h"              // formatString
 
 namespace dice {
@@ -162,7 +163,14 @@ const std::vector<SAWayPoint*>& AIStrategicObjectManager::WPContainer::getWayPoi
 const std::vector<SAWayPoint*>& AIStrategicObjectManager::getWaypoints(int type, int a, int b) const
 {
     const std::pair<int, int> key(a < b ? a : b, a > b ? a : b);
+#if BF2_DEBUG_CHECKS
+    const std::map<std::pair<int, int>, WPContainer>::const_iterator res = m_waypointMap.find(key);
+    BF2_ASSERT_AS(res != m_waypointMap.end(), "res != m_waypointMap.end()")
+        << "Areas " << a << " & " << b << " do not have waypoints."; // AIDLL_r 0x10089680
+    return res->second.getWayPoints(type);
+#else
     return m_waypointMap.find(key)->second.getWayPoints(type);
+#endif
 }
 
 // ELF 0x348EB0: by the two areas' indices (+0xF0).
@@ -335,16 +343,25 @@ void AIStrategicObjectManager::removeBridgeSegment(IAIObject* object)
 // ELF 0x349E00.
 void AIStrategicObjectManager::bridgeSegmentDestroyed(IAIObject* object, int value)
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(object != 0, "object != 0") << "Got null object as bridge segment!"; // AIDLL_r 0x10086E40
+#endif
     for (std::list<BridgeSegment*>::iterator i = m_bridgeSegments.begin();
          i != m_bridgeSegments.end(); ++i)
     {
         if ((*i)->m_object == object)
         {
+#if BF2_DEBUG_CHECKS
+            BF2_ASSERT_AS(!(*i)->isDestroyed, "!bridge->isDestroyed") << "Bridge already supposed to be destroyed";
+#endif
             (*i)->isDestroyed = true;
             (*i)->m_i4 = value;
             return;
         }
     }
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(false, "foundBridge") << "No bridge found!";
+#endif
 }
 
 // ELF 0x349ED0 (listing). Every segment's information position is read first (the object's
@@ -365,7 +382,13 @@ IAIObject* AIStrategicObjectManager::getClosestDestroyedBridgeSegment(Vec3 from,
     for (std::list<BridgeSegment*>::iterator i = m_bridgeSegments.begin(); i != m_bridgeSegments.end(); ++i)
     {
         BridgeSegment* const segment = *i;
+#if BF2_DEBUG_CHECKS
+        Information* const bridgeInfo = informationManager->getInformation(segment->m_object->getInformation(1));
+        BF2_ASSERT_AS(bridgeInfo != 0, "bridgeInfo != 0") << "Bridge info is null"; // AIDLL_r 0x10087130
+        segmentPosition = bridgeInfo->getPosition();
+#else
         segmentPosition = informationManager->getInformation(segment->m_object->getInformation(1))->getPosition();
+#endif
         if (!segment->isDestroyed)
             continue;
         bool ownHuman = false;
@@ -400,15 +423,24 @@ IAIObject* AIStrategicObjectManager::getClosestDestroyedBridgeSegment(Vec3 from,
 // ELF 0x349E70.
 void AIStrategicObjectManager::bridgeSegmentRepaired(IAIObject* object)
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(object != 0, "object != 0") << "Got null object as bridge segment!"; // AIDLL_r 0x10086FC0
+#endif
     for (std::list<BridgeSegment*>::iterator i = m_bridgeSegments.begin();
          i != m_bridgeSegments.end(); ++i)
     {
         if ((*i)->m_object == object)
         {
+#if BF2_DEBUG_CHECKS
+            BF2_ASSERT_AS((*i)->isDestroyed, "bridge->isDestroyed") << "Bridge supposed to be repaired/not destroyed";
+#endif
             (*i)->isDestroyed = false;
             return;
         }
     }
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(false, "foundBridge") << "No bridge found!";
+#endif
 }
 
 // ELF 0x345150 (from BF2AI::clear): clears the initialised flag, deletes every named area (slot 1)
@@ -535,6 +567,10 @@ int AIStrategicObjectManager::getNumberOfStrategicObjects() const
 const std::vector<AIStrategicObject*>&
 AIStrategicObjectManager::getStrategicObjectsOfCategory(int category) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(category >= 0 && category < (int)m_objectsPerCategory.size(), "category >= 0 && category < (int)m_objectsPerCategory.size()")
+        << "Catgory " << category << " is not a valid category."; // AIDLL_r 0x10086520
+#endif
     return m_objectsPerCategory[category];
 }
 
@@ -542,6 +578,11 @@ AIStrategicObjectManager::getStrategicObjectsOfCategory(int category) const
 // ELF 0x347910.
 const std::string& AIStrategicObjectManager::getCategoryName(int category) const
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(category >= 0 && category < (int)m_categoryToNames.size(),
+                  "category >= 0 && category < (int)m_categoryToNames.size()")
+        << "Category " << category << " does not exist."; // AIDLL_r 0x100867B0
+#endif
     return m_categoryToNames[category];
 }
 
@@ -629,7 +670,14 @@ void AIStrategicObjectManager::undrawWayPoints() const
 // ELF 0x347930.
 int AIStrategicObjectManager::getCategoryFromName(const std::string& name) const
 {
+#if BF2_DEBUG_CHECKS
+    const std::map<std::string, int>::const_iterator catIter = m_namesToCategory.find(name);
+    BF2_ASSERT_AS(catIter != m_namesToCategory.end(), "catIter != m_namesToCategory.end()")
+        << name << " is an unknown category name."; // AIDLL_r 0x100892D0
+    return catIter->second;
+#else
     return m_namesToCategory.find(name)->second;
+#endif
 }
 
 // Adds an object to the category table and assigns its index. The object and category must be valid.
@@ -679,6 +727,10 @@ bool AIStrategicObjectManager::createFromControlPoint(const std::string& name,
 {
     if (m_strategicAreaMap.find(name) != m_strategicAreaMap.end())
     {
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(false, "areaIter == m_strategicAreaMap.end()")
+            << "Strategic area with name " << name << " already exists."; // AIDLL_r 0x1008B8E0
+#endif
         m_activeArea = m_strategicAreaMap.end();
         return false;
     }
@@ -708,6 +760,10 @@ AIStrategicObject* AIStrategicObjectManager::getStrategicObjectOfCategory(int in
 {
     if (index < 0 || index >= static_cast<int>(m_strategicObjects.size()))
         return 0;
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(category >= 0 && category < (int)m_objectsPerCategory.size(), "category >= 0 && category < (int)m_objectsPerCategory.size()")
+        << "Catgory " << category << " is not a valid category."; // AIDLL_r 0x10086290
+#endif
     return m_objectsPerCategory[category][index];
 }
 
@@ -716,6 +772,10 @@ AIStrategicArea* AIStrategicObjectManager::getStrategicAreaOfCategory(int index,
 {
     if (index < 0 || index >= static_cast<int>(m_strategicObjects.size()))
         return 0;
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(category >= 0 && category < (int)m_objectsPerCategory.size(), "category >= 0 && category < (int)m_objectsPerCategory.size()")
+        << "Catgory " << category << " is not a valid category."; // AIDLL_r 0x100863F0
+#endif
     if (!m_objectsPerCategory[category][index] || m_objectsPerCategory[category][index]->getType() != 0)
         return 0;
     return static_cast<AIStrategicArea*>(m_objectsPerCategory[category][index]);
@@ -726,7 +786,12 @@ AIStrategicArea* AIStrategicObjectManager::getStrategicAreaOfCategory(int index,
 AIStrategicObject* AIStrategicObjectManager::removeStrategicObject(int index)
 {
     if (index < 0 || index >= static_cast<int>(m_strategicObjects.size()))
+    {
+#if BF2_DEBUG_CHECKS
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Object " << index << " did not exist."; // AIDLL_r 0x100884A0
+#endif
         return 0;
+    }
 
     AIStrategicObject* const object = m_strategicObjects[index];
     const int category = object->m_category;
@@ -739,6 +804,9 @@ AIStrategicObject* AIStrategicObjectManager::removeStrategicObject(int index)
         if (*it == object)
         {
             m_strategicObjects.erase(it);
+#if BF2_DEBUG_CHECKS
+            BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Object " << index << " has been removed.";
+#endif
             break;
         }
     }
@@ -788,6 +856,10 @@ bool AIStrategicObjectManager::create(std::string name, Vec2 topLeft, Vec2 centr
 {
     if (m_strategicAreaMap.find(name) != m_strategicAreaMap.end())
     {
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(false, "areaIter == m_strategicAreaMap.end()")
+            << "Strategic area with name " << name << " already exists."; // AIDLL_r 0x1008B6F0
+#endif
         m_activeArea = m_strategicAreaMap.end();
         return false;
     }
@@ -969,11 +1041,28 @@ std::string AIStrategicObjectManager::list() const
 // ELF 0x3471A0: false without an active area or pathfinding, or for an unknown map name.
 bool AIStrategicObjectManager::setOrderPosition(std::string map, const Vec3& position)
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(IAIPathfinding::instance != 0, "IAIPathfinding::getInstance() != 0")
+        << "No pathfinding is active, cannot check if position is valid."; // AIDLL_r 0x10088AD0
+#endif
     if (m_activeArea == m_strategicAreaMap.end() || !IAIPathfinding::instance)
+    {
+#if BF2_DEBUG_CHECKS
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "No active strategic map or no pathfunding initiated";
+#endif
         return false;
+    }
     const int id = IAIPathfinding::instance->getMapIdFromName(map);
     if (id == -1)
+    {
+#if BF2_DEBUG_CHECKS
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Search map for " << map << "(" << id << ")" << " not found";
+#endif
         return false;
+    }
+#if BF2_DEBUG_CHECKS
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Search map for " << map << "(" << id << ")" << " found";
+#endif
     return m_activeArea->second->setOrderPos(id, position);
 }
 
@@ -984,11 +1073,28 @@ Vec3 AIStrategicObjectManager::getOrderPosition(std::string map)
     position.x = 0.0f;
     position.y = 0.0f;
     position.z = 0.0f;
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(IAIPathfinding::instance != 0, "IAIPathfinding::getInstance() != 0")
+        << "No pathfinding is active, cannot check if position is valid."; // AIDLL_r 0x10088D40
+#endif
     if (m_activeArea == m_strategicAreaMap.end() || !IAIPathfinding::instance)
+    {
+#if BF2_DEBUG_CHECKS
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "No active strategic map or no pathfunding initiated";
+#endif
         return position;
+    }
     const int id = IAIPathfinding::instance->getMapIdFromName(map);
     if (id == -1)
+    {
+#if BF2_DEBUG_CHECKS
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Search map for " << map << "(" << id << ")" << " not found";
+#endif
         return position;
+    }
+#if BF2_DEBUG_CHECKS
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Search map for " << map << "(" << id << ")" << " found";
+#endif
     return m_activeArea->second->getOrderPos(id, 1);
 }
 
@@ -996,6 +1102,10 @@ Vec3 AIStrategicObjectManager::getOrderPosition(std::string map)
 // active area or pathfinding. The image inlines the x/y/z stream operator.
 std::string AIStrategicObjectManager::listOrderPositions()
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(IAIPathfinding::instance != 0, "IAIPathfinding::getInstance() != 0")
+        << "No pathfinding is active, cannot check if position is valid."; // AIDLL_r 0x10088F90
+#endif
     if (m_activeArea == m_strategicAreaMap.end() || !IAIPathfinding::instance)
         return "";
 
@@ -1291,7 +1401,8 @@ void AIStrategicObjectManager::streamWaypoints(std::ostringstream& out,
 }
 
 // ELF 0x34A150: queries every area's order position on every map and discards them (the copy of
-// the area map and the loop survive in the image; the checks they fed are compiled out).
+// the area map and the loop survive in the image; the position check they fed is restored
+// behind BF2_DEBUG_CHECKS).
 void AIStrategicObjectManager::checkAllOrderPositions() const
 {
     IAIPathfinding* const pathfinding = IAIPathfinding::instance;
@@ -1302,12 +1413,21 @@ void AIStrategicObjectManager::checkAllOrderPositions() const
         AIStrategicArea* const area = it->second;
         const int maps = pathfinding->getNumberOfMaps();
         for (int map = 0; map < maps; ++map)
+        {
+#if BF2_DEBUG_CHECKS
+            const Vec3 orderPos = area->getOrderPos(map, 1);
+            BF2_ASSERT_AS(pathfinding->isValidPosition(map, 1, orderPos, true),
+                          "pathfinding->isValidPosition(p, 1, orderPos)")
+                << "Strategic area " << area->m_name << " is invalid!"; // AIDLL_r 0x1008C210
+#else
             area->getOrderPos(map, 1);
+#endif
+        }
     }
 }
 
 // ELF 0x34A350: walks every container's two lists without effect (the image keeps the empty
-// loops; whatever they checked is compiled out).
+// loops; their invalid-polygon check is restored behind BF2_DEBUG_CHECKS).
 void AIStrategicObjectManager::checkAllWayPoints() const
 {
     for (std::map<std::pair<int, int>, WPContainer>::const_iterator it = m_waypointMap.begin();
@@ -1318,6 +1438,20 @@ void AIStrategicObjectManager::checkAllWayPoints() const
             const std::vector<SAWayPoint*>& points = it->second.getWayPoints(type);
             for (std::vector<SAWayPoint*>::const_iterator wp = points.begin(); wp != points.end(); ++wp)
             {
+#if BF2_DEBUG_CHECKS
+                // AIDLL_r 0x10087310 checks the two lists under their own iterator names.
+                const Vec3& at = (*wp)->getPosition();
+                if (type == 0)
+                {
+                    BF2_ASSERT_AS((*wp)->getPolygon() != 0xFFFFFFFF, "(*iIt)->getPolygon() != invalidPolygonId")
+                        << "Invalid waypoint at " << at.x << '/' << at.y << '/' << at.z;
+                }
+                else
+                {
+                    BF2_ASSERT_AS((*wp)->getPolygon() != 0xFFFFFFFF, "(*vIt)->getPolygon() != invalidPolygonId")
+                        << "Invalid waypoint at " << at.x << '/' << at.y << '/' << at.z;
+                }
+#endif
             }
         }
     }
