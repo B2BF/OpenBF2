@@ -7,6 +7,7 @@
 #include "../AIBotBehaviour/UrgeCurve.h"     // UCConstant / UCLinear / UCXInverse - the three factories
 #include "../AIUtils/checkPointer.h"         // inlined 26 times in the constructor
 #include "AIDllFrontier.h"
+#include "../../../../Core/DebugChecks.h"
 #include "../AIBotBehaviour/BBAvoid.h"
 #include "../AIBotBehaviour/BBBridgeRepair.h"
 #include "../AIBotBehaviour/BBC4.h"
@@ -289,6 +290,11 @@ public:
 
 BotBehaviourManager::BotBehaviourManager()
 {
+#if BF2_DEBUG_CHECKS
+    // AIDLL_r 0x1005EAC0. Kept out of the release build entirely: even dead, the assert changes
+    // MSVC's code for this constructor.
+    BF2_ASSERT_AS(m_instance == 0, "m_instance == 0") << "Singleton can't be initialied more than one time";
+#endif
     m_instance = this;
 
     checkPointer(m_createFunctions["BBAvoid"]              = new BBCreateFunctionAvoid());
@@ -358,6 +364,10 @@ void BotBehaviourManager::setBehaviourName(int id, std::string name)
     m_behaviourNames.resize(id + 1);
     m_behaviourNames[id] = name;
     m_behaviourIds[name] = id;
+#if BF2_DEBUG_CHECKS
+    // AIDLL_r 0x1005E750; release-only exclusion as in the constructor.
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << m_behaviourNames[id] << " " << m_behaviourIds[name];
+#endif
 }
 
 // . -1 for "no such behaviour"; `create` below tests for exactly that.
@@ -377,6 +387,7 @@ std::string BotBehaviourManager::getBehaviourName(int id)
     if (id < (int)m_behaviourNames.size())
         return m_behaviourNames[id];
 
+    BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Illegal behaviour id"; // AIDLL_r 0x1005C8F0
     return "";
 }
 
@@ -398,6 +409,10 @@ BotBehaviour* BotBehaviourManager::create(std::string behaviourName, std::string
         m_urgeCurves.find(urgeCurveName);
     if (curve != m_urgeCurves.end())
         urgeCurve = curve->second;
+#if BF2_DEBUG_CHECKS
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << urgeCurveName << " is an unknown urgency curve."; // AIDLL_r 0x1005E210
+#endif
 
     BBCreateFunction* const createFunction = m_createFunctions[createFunctionName];
     if (createFunction)
@@ -447,6 +462,8 @@ BotBehaviour* BBCreateFunctionAvoid::operator()(int behaviourId, std::string& na
         pattern = checkPointer(new BBPAvoidCollision3d(behaviourId));
     else if (name.compare("BBPAvoidCollisionInfantery") == 0)
         pattern = checkPointer(new BBPAvoidCollisionInfantery(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid Avoid pattern."; // AIDLL_r 0x10057F40
     return checkPointer(new BBAvoid(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -464,6 +481,8 @@ BotBehaviour* BBCreateFunctionMoveTo::operator()(int behaviourId, std::string& n
         pattern = checkPointer(new BBPGotoWaypoint3d(behaviourId));
     else if (name.compare("BBPGotoWaypointInfantery") == 0)
         pattern = checkPointer(new BBPGotoWaypointSoldier(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid MoveTo pattern."; // AIDLL_r 0x100582D0
     return checkPointer(new BBMoveTo(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -482,6 +501,8 @@ BotBehaviour* BBCreateFunctionMedicAssist::operator()(int behaviourId, std::stri
     PlanGenerator* pattern = 0;
     if (name.compare("BBPMedicAssist") == 0)
         pattern = checkPointer(new BBPMedicAssist(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid MedicAssist pattern."; // AIDLL_r 0x10059140
     return checkPointer(new BBMedicAssist(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -497,6 +518,8 @@ BotBehaviour* BBCreateFunctionIdle::operator()(int behaviourId, std::string& nam
         pattern = checkPointer(new BBPIdle3d(behaviourId));
     else if (name.compare("BBPIdleInfantery") == 0)
         pattern = checkPointer(new BBPIdleInfantery(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid Idle pattern."; // AIDLL_r 0x10058730
     return checkPointer(new BBIdle(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -510,6 +533,8 @@ BotBehaviour* BBCreateFunctionFire::operator()(int behaviourId, std::string& nam
         pattern = checkPointer(new BBPFire2d(behaviourId));
     else if (name.compare("BBPFireInfantery") == 0)
         pattern = checkPointer(new BBPFireInfantery(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid Fire pattern."; // AIDLL_r 0x10059350
     return checkPointer(new BBFire(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -523,6 +548,8 @@ BotBehaviour* BBCreateFunctionFire3d::operator()(int behaviourId, std::string& n
         pattern = checkPointer(new BBPFire3d(behaviourId));
     else if (name.compare("BBPHeliFire3d") == 0)
         pattern = checkPointer(new BBPHeliFire3d(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid Fire pattern."; // AIDLL_r 0x10059A00
     return checkPointer(new BBFire3d(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -534,6 +561,8 @@ BotBehaviour* BBCreateFunctionFireInfantery::operator()(int behaviourId, std::st
     BBPFireInfantery* pattern = 0;
     if (name.compare("BBPFireInfantery") == 0)
         pattern = checkPointer(new BBPFireInfantery(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid FireInfantery plan generator."; // AIDLL_r 0x10059CD0
     return checkPointer(new BBFireInfantery(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -554,6 +583,8 @@ BotBehaviour* BBCreateFunctionFireLargeBore::operator()(int behaviourId, std::st
         pattern = checkPointer(new BBPFire2d(behaviourId));
     else if (name.compare("BBPFireInfantery") == 0)
         pattern = checkPointer(new BBPFireInfantery(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid Fire pattern."; // AIDLL_r 0x10059620
     return checkPointer(new BBFireLargeBore(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights, false));
 }
@@ -565,6 +596,8 @@ BotBehaviour* BBCreateFunctionTakeCover::operator()(int behaviourId, std::string
     PlanGenerator* pattern = 0;
     if (name.compare("BBPTakeCover") == 0)
         pattern = checkPointer(new BBPTakeCover(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid TakeCover pattern"; // AIDLL_r 0x10059E60
     return checkPointer(new BBTakeCover(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -576,6 +609,8 @@ BotBehaviour* BBCreateFunctionTakeCoverInfantry::operator()(int behaviourId, std
     PlanGenerator* pattern = 0;
     if (name.compare("BBPTakeCoverInfantry") == 0)
         pattern = checkPointer(new BBPTakeCoverInfantry(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid TakeCover pattern"; // AIDLL_r 0x1005A070
     return checkPointer(new BBTakeCoverInfantry(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -587,6 +622,8 @@ BotBehaviour* BBCreateFunctionFireDriver::operator()(int behaviourId, std::strin
     BBPFire* pattern = 0;
     if (name.compare("BBPFire2dDriver") == 0)
         pattern = checkPointer(new BBPFire2dDriver(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid Fire pattern."; // AIDLL_r 0x100597F0
     return checkPointer(new BBFireArtilleryDriver(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -598,6 +635,8 @@ BotBehaviour* BBCreateFunctionChange::operator()(int behaviourId, std::string& n
     PlanGenerator* pattern = 0;
     if (name.compare("BBPChange") == 0)
         pattern = checkPointer(new BBPChange(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid Change pattern."; // AIDLL_r 0x10058AD0
     return checkPointer(new BBChange(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -611,6 +650,8 @@ BotBehaviour* BBCreateFunctionChangeLandingCraft::operator()(int behaviourId, st
         pattern = checkPointer(new BBPChangeLandingCraft(behaviourId));
     else if (name.compare("BBPChange") == 0)
         pattern = checkPointer(new BBPChange(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid ChangeLandingCraft pattern."; // AIDLL_r 0x10058CE0
     return checkPointer(new BBChangeLandingCraft(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -622,6 +663,8 @@ BotBehaviour* BBCreateFunctionChangeTeleport::operator()(int behaviourId, std::s
     PlanGenerator* pattern = 0;
     if (name.compare("BBPChangeTeleport") == 0)
         pattern = checkPointer(new BBPChangeTeleport(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid ChangeTeleport pattern."; // AIDLL_r 0x10058F30
     return checkPointer(new BBChangeTeleport(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -633,6 +676,8 @@ BotBehaviour* BBCreateFunctionSuicide::operator()(int behaviourId, std::string& 
     BBPSuicide* pattern = 0;
     if (name.compare("BBPSuicide") == 0)
         pattern = checkPointer(new BBPSuicide(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid Suicide pattern."; // AIDLL_r 0x1005A280
     return checkPointer(new BBSuicide(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -644,6 +689,8 @@ BotBehaviour* BBCreateFunctionCallForMedic::operator()(int behaviourId, std::str
     BBPCallForMedic* pattern = 0;
     if (name.compare("BBPCallForMedic") == 0)
         pattern = checkPointer(new BBPCallForMedic(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid CallForMedic pattern."; // AIDLL_r 0x1005A490
     return checkPointer(new BBCallForMedic(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -655,6 +702,8 @@ BotBehaviour* BBCreateFunctionRevive::operator()(int behaviourId, std::string& n
     BBPRevive* pattern = 0;
     if (name.compare("BBPRevive") == 0)
         pattern = checkPointer(new BBPRevive(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid Revive pattern."; // AIDLL_r 0x1005A6A0
     return checkPointer(new BBRevive(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -666,6 +715,8 @@ BotBehaviour* BBCreateFunctionTakeCover3d::operator()(int behaviourId, std::stri
     PlanGenerator* pattern = 0;
     if (name.compare("BBPTakeCover3d") == 0)
         pattern = checkPointer(new BBPTakeCover3d(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid TakeCover3d pattern."; // AIDLL_r 0x1005A8B0
     return checkPointer(new BBTakeCover3d(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -677,6 +728,8 @@ BotBehaviour* BBCreateFunctionC4::operator()(int behaviourId, std::string& name,
     PlanGenerator* pattern = 0;
     if (name.compare("BBPC4") == 0)
         pattern = checkPointer(new BBPC4(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid C4 pattern."; // AIDLL_r 0x1005AAC0
     return checkPointer(new BBC4(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -688,6 +741,8 @@ BotBehaviour* BBCreateFunctionRunOverSoldier::operator()(int behaviourId, std::s
     PlanGenerator* pattern = 0;
     if (name.compare("BBPRunOverSoldier") == 0)
         pattern = checkPointer(new BBPRunOverSoldier(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid RunOverSoldier pattern."; // AIDLL_r 0x1005B0F0
     return checkPointer(new BBRunOverSoldier(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -699,6 +754,8 @@ BotBehaviour* BBCreateFunctionBridgeRepair::operator()(int behaviourId, std::str
     PlanGenerator* pattern = 0;
     if (name.compare("BBPBridgeRepair") == 0)
         pattern = checkPointer(new BBPBridgeRepair(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid BridgeRepair pattern."; // AIDLL_r 0x1005ACD0
     return checkPointer(new BBBridgeRepair(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -710,6 +767,8 @@ BotBehaviour* BBCreateFunctionDefuseMines::operator()(int behaviourId, std::stri
     PlanGenerator* pattern = 0;
     if (name.compare("BBPDefuseMines") == 0)
         pattern = checkPointer(new BBPDefuseMines(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid DefuseMines pattern."; // AIDLL_r 0x1005AEE0
     return checkPointer(new BBDefuseMines(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -721,6 +780,8 @@ BotBehaviour* BBCreateFunctionRandom::operator()(int behaviourId, std::string& n
     PlanGenerator* pattern = 0;
     if (name.compare("BBPRandom") == 0)
         pattern = checkPointer(new BBPRandom(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid Random pattern."; // AIDLL_r 0x1005B300
     return checkPointer(new BBRandom(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
@@ -732,6 +793,8 @@ BotBehaviour* BBCreateFunctionTriggerable::operator()(int behaviourId, std::stri
     PlanGenerator* pattern = 0;
     if (name.compare("BBPTriggerable") == 0)
         pattern = checkPointer(new BBPTriggerable(behaviourId));
+    else
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << name << " is not a valid Triggerable pattern."; // AIDLL_r 0x1005B510
     return checkPointer(new BBTriggerable(static_cast<unsigned char>(behaviourId),
                                static_cast<unsigned char>(mode), pattern, urgeCurve, weights));
 }
