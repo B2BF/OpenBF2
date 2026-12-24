@@ -4,7 +4,8 @@
 #include "../Core/IBase.h"
 #include <string>
 #include <vector>
-#if !DEDICATED
+// The interface is declared in every image: the dedicated AI reaches it through BFGame's menu
+// arm (bf2 0x83FED10), which no dedicated module can trigger. The implementation is client-only.
 namespace dice { namespace hfe {
 
 // Favourite/history entry. [INFERRED] Field names follow serialized settings.
@@ -116,6 +117,7 @@ public:
     // +164 is the deleting destructor (4B7B20), the one slot still withheld: see ~GeneralSettings.
 };
 
+#if !DEDICATED
 struct GeneralSettingsFixture;
 class GeneralSettings final : public IGeneralSettings {
 public:
@@ -285,6 +287,6 @@ private:
     bool m_lcdDisplayModes;                       //+F9
 };
 
-} }
 #endif
+} }
 #endif

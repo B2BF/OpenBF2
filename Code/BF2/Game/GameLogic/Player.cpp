@@ -230,9 +230,7 @@ Player::Player(int index, world::CPersistentExplosionEffectManager* explosionEff
     , m_profileId(0)
     , m_field2E0(1.0f)
     , m_field2E4(0.0f)
-    , m_field2E8(0)
-    , m_field2EC(0)
-    , m_field2F0(0)
+    , m_tearGasPosition()
     , m_field2F4(0.0f)
     , m_field2F8(1.0f)
     , m_gasDamage(0.0f)
@@ -502,8 +500,9 @@ void Player::updateStateMask(unsigned int* mask)
         c->buff[149] = static_cast<unsigned char>(m_field160[4]);
 
     // heal / gave-ammo "recent" flags: set for the 10 ticks after the event (unsigned compare)
-    if (static_cast<unsigned int>(m_healRepairedAtTick + 10) > WorldPref::getTickCount()) *mask |= 0x80000u;
-    if (static_cast<unsigned int>(m_gaveAmmoAtTick + 10) > WorldPref::getTickCount()) *mask |= 0x100000u;
+    const unsigned int tick = static_cast<unsigned int>(WorldPref::getTickCount());
+    if (static_cast<unsigned int>(m_healRepairedAtTick + 10) > tick) *mask |= 0x80000u;
+    if (static_cast<unsigned int>(m_gaveAmmoAtTick + 10) > tick) *mask |= 0x100000u;
 
     // team -> buff[16] - bit 0x200, with a 20-frame re-send after a team change (mask[1]&2)
     slotDword(c, 16) = m_team;
@@ -2192,10 +2191,7 @@ void Player::setBlurryVision(float fadeTime, float holdTime, float damage)
         if (vehicle)
         {
             const Vec3& position = vehicle->getAbsolutePosition();
-            // These existing three dword carriers hold float bits, not numeric integers.
-            std::memcpy(&m_field2E8, &position.x, sizeof(float));
-            std::memcpy(&m_field2EC, &position.y, sizeof(float));
-            std::memcpy(&m_field2F0, &position.z, sizeof(float));
+            m_tearGasPosition = position;
         }
     }
     m_field2E4 = damage;
