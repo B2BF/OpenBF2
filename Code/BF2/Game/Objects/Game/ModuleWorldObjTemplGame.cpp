@@ -342,6 +342,10 @@ struct GameTemplateConsoleAccess
         return static_cast<GrapplingHookRopeTemplate*>(
             getActiveTemplate(CID_GrapplingHookRopeTemplate));
     }
+    static float getMaxRopeLength() { return grapplingHookRope()->m_maxRopeLength; }
+    static void setMaxRopeLength(float v) { grapplingHookRope()->m_maxRopeLength = v; }
+    static int getNumberOfLinks() { return grapplingHookRope()->m_numberOfLinks; }
+    static void setNumberOfLinks(int v) { grapplingHookRope()->m_numberOfLinks = v; }
     static float getThrowStrength() { return grapplingHookRope()->m_throwStrength; }
     static void setThrowStrength(float v) { grapplingHookRope()->m_throwStrength = v; }
     static float getUpThrowBoost() { return grapplingHookRope()->m_upThrowBoost; }
@@ -1038,6 +1042,16 @@ BF2_CONSOLE_PROPERTY_FN(seatRightRotationLimit, float,
 // Grappling-rope simulation constants. Retail registers each as a float->float ObjectTemplate
 // property gated on the active GrapplingHookRopeTemplate (CID 40013; PE gate 0x4BC4A0, executor
 // field writes at PE +0x244..+0x290 and +0x294). The values drive the recovered rope simulation.
+// PR sets these as setMaxRopeLength / setNumberOfLinks. Unbound, a server rope keeps the 28-link
+// default while clients build PR's 26, and a broadcast attach index can overrun their link vector.
+BF2_CONSOLE_PROPERTY_FN(MaxRopeLength, float,
+                        getActiveTemplate(CID_GrapplingHookRopeTemplate) != 0,
+                        GameTemplateConsoleAccess::getMaxRopeLength(),
+                        GameTemplateConsoleAccess::setMaxRopeLength, kObjTemplGameConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(NumberOfLinks, int,
+                        getActiveTemplate(CID_GrapplingHookRopeTemplate) != 0,
+                        GameTemplateConsoleAccess::getNumberOfLinks(),
+                        GameTemplateConsoleAccess::setNumberOfLinks, kObjTemplGameConsoleTag)
 BF2_CONSOLE_PROPERTY_FN(throwStrength, float,
                         getActiveTemplate(CID_GrapplingHookRopeTemplate) != 0,
                         GameTemplateConsoleAccess::getThrowStrength(),

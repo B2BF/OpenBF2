@@ -22,6 +22,10 @@
 #include "../../../AIInterface/BFKnowledge/BFGame.h"     // IAIGame::getMaxNumberOfSquadMembers
 #include "../../../AIInterface/BFKnowledge/BFTimer.h"
 #include "../../../AIInterface/BFKnowledge/BFObjectEnvironment.h"
+#include "../../../../Core/DebugChecks.h"
+#if BF2_DEBUG_CHECKS
+#include "../DrawPrimitives/DPManager.h"   // IDPStaticCreator - getSlotWorldPos marks its result
+#endif
 
 namespace dice {
 namespace hfe {
@@ -267,7 +271,14 @@ void SquadFormation::updateFormationForwardVector()
 
     IAIPlayer* const player = m_coordinator->getSquadMember(anchor->m_memberIndex)->getPlayer();
     IAIObject* const vehicle = player->getCurrentVehicle();
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT(vehicle != 0) << "Squad member should be alive here, so vehicle should exist!";
+#endif
     Information* const info = informationManager->getInformation(vehicle->getInformation(m_side + 1));
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS((info != 0) && info->getUnit() != 0, "(info != 0) && info->isUnit()")
+        << "Squad member should be alive here, so info should exist!";
+#endif
     const Vec3 speed = info->getMobile()->getSpeed();
     if (!(speed.x * speed.x + speed.y * speed.y + speed.z * speed.z > 0.25f))
         return;
@@ -352,12 +363,23 @@ void SquadFormation::updateTrailingSlots()
     for (std::list<SquadMemberDistanceObj>::iterator it = members.begin(); it != members.end(); ++it)
     {
         SquadMember* const member = it->m_member;
+#if BF2_DEBUG_CHECKS
+        unsigned int index = 1;
+        for (; index < m_numberOfSlots; ++index)
+#else
         for (unsigned int index = 1; index < m_numberOfSlots; ++index)
+#endif
         {
             slot = m_slots[index];
             if (slot->m_memberIndex == member->getMemberIndex())
                 break;
         }
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(index < m_numberOfSlots, "t < m_numberOfSlots")
+            << "Didn't find squad member! Shouldn't happen (member of trailing slot list must be member of formation)!";
+        BF2_ASSERT_AS(m_trailingPositions[trailIndex].first, "m_trailingPositions[i].first")
+            << "Trailing slot should be available here, since a member occupied it previously!";
+#endif
         slot->m_i20 = trailIndex++;
     }
 }
@@ -366,6 +388,10 @@ void SquadFormation::updateTrailingSlots()
 // slot answers its stored index, -1 after construction or reset.
 int SquadFormation::getSquadMemberIndexAtSlot(int slotIndex)
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(static_cast<unsigned int>(slotIndex) < m_numberOfSlots, "(uint)slotIndex < m_numberOfSlots")
+        << "Trying to access non-existing slotindex!";
+#endif
     return m_slots[slotIndex]->m_memberIndex;
 }
 
@@ -390,6 +416,114 @@ void SquadFormation::joinSquadLeader()
 // otherwise its trailing position - claiming the first free one, and failing that the mission
 // target (only for a mission without an object) or the slot-0 member's position. Without a squad
 // position the leader's position is used.
+#if BF2_DEBUG_CHECKS
+// AIDLL_r's shape: every path that reaches a slot ends in one tail that marks the position with
+// a debug circle and checks it. The release images keep only the flag, so they return early.
+bool SquadFormation::getSlotWorldPos(int memberIndex, Vec3& position)
+{
+    bool found = true;
+    Vec3 squad = {};
+    m_coordinator->getSquadPosition(squad);
+    if ((0.0f - squad.x) * (0.0f - squad.x) + (0.0f - squad.y) * (0.0f - squad.y)
+        + (0.0f - squad.z) * (0.0f - squad.z) < 0.001f)
+    {
+        found = false;
+        if (m_coordinator->getSquadLeader()->getPosition(position))
+            found = true;
+        return found;
+    }
+    float fx = m_forward.x;
+    float fy = m_forward.y;
+    unsigned int i = 0;
+    for (; i < m_numberOfSlots; ++i)
+    {
+        Slot* const slot = m_slots[i];
+        if (slot->m_memberIndex != memberIndex)
+            continue;
+        const Vec3 offset = slot->m_offset;
+        const float lengthSq = fx * fx + fy * fy;
+        if (1.1920929e-07f <= std::fabs(lengthSq - 1.0f))
+        {
+            if (1.4210855e-14f <= std::fabs(lengthSq))
+            {
+                const float inverse = 1.0f / std::sqrt(lengthSq);
+                fx = fx * inverse;
+                fy = inverse * fy;
+            }
+            else
+            {
+                fx = 0.0f;
+                fy = 0.0f;
+            }
+        }
+        float clamped = -1.0f;
+        if (-1.0f <= fy)
+        {
+            clamped = 1.0f;
+            if (fy <= 1.0f)
+                clamped = fy;
+        }
+        float angle = std::acos(clamped);
+        if (0.0f < fx)
+            angle = -angle;
+        const float s = std::sin(angle);
+        position.x = squad.x + (offset.x * fy - offset.z * s);
+        position.y = offset.y + squad.y;
+        position.z = squad.z + offset.x * s + offset.z * fy;
+        if (i != 0)
+        {
+            SquadMember* member = m_coordinator->getSquadMember(slot->m_memberIndex);
+            if (m_coordinator->isValidPosition(member, position) && !m_coordinator->isPosOnWater(member, position))
+            {
+                slot->m_i20 = -1;
+            }
+            else if (slot->m_i20 != -1)
+            {
+                position = m_trailingPositions[slot->m_i20].second;
+                BF2_ASSERT_AS(position.z * position.z + position.y * position.y + position.x * position.x > 0.001f,
+                              "testPos.getVectorTo(goToPos).getMagnitudeSqr() > 0.001f")
+                    << "Trailing slot pos is (0, 0, 0). Most likely something's wrong!";
+            }
+            else
+            {
+                const int trail = getFirstFreeTrailingSlot(member);
+                if (trail == -1)
+                {
+                    if (m_coordinator->squadHasMission())
+                    {
+                        if (!m_coordinator->getSquadMissionTargetPos(position))
+                            found = false;
+                    }
+                    else
+                    {
+                        found = false;
+                        member = m_coordinator->getSquadMember(getSquadMemberIndexAtSlot(0));
+                        if (member && member->getPosition(position))
+                            found = true;
+                    }
+                }
+                else
+                {
+                    slot->m_i20 = trail;
+                    position = m_trailingPositions[trail].second;
+                    BF2_ASSERT_AS(position.z * position.z + position.y * position.y + position.x * position.x > 0.001f,
+                                  "testPos.getVectorTo(goToPos).getMagnitudeSqr() > 0.001f")
+                        << "Trailing slot pos is (0, 0, 0). Most likely something's wrong!";
+                }
+            }
+        }
+        break;
+    }
+    const Vec3 up = { 0.0f, 1.0f, 0.0f };
+    static_cast<IDPStaticCreator*>(CommonSingletonServer::m_iDPStaticCreator)
+        ->createStaticCircle(1.5f, 0xFFFFFFFFu, position, 1.0f, up, true, 4);
+    BF2_ASSERT_AS(i < m_numberOfSlots, "i < m_numberOfSlots") << "Squad member not assigned to a slot!";
+    BF2_ASSERT_AS(position.z * position.z + position.y * position.y + position.x * position.x > 0.001f,
+                  "testPos.getVectorTo(goToPos).getMagnitudeSqr() > 0.001f")
+        << "Formation pos to go to is (0, 0, 0). Most likely something's wrong!";
+    return found;
+}
+#else
 bool SquadFormation::getSlotWorldPos(int memberIndex, Vec3& position)
 {
     bool found = true;
@@ -468,6 +602,7 @@ bool SquadFormation::getSlotWorldPos(int memberIndex, Vec3& position)
     }
     return found;
 }
+#endif
 
 // ELF 0x1ACA30 (320 bytes). The first trailing position that is set, unclaimed by any slot and
 // valid for `member`; -1 when none. (The image also computes, and drops, the distance to it.)
@@ -477,6 +612,17 @@ int SquadFormation::getFirstFreeTrailingSlot(SquadMember* member)
     {
         const bool assigned = isTrailPosAssigned(static_cast<int>(i));
         const bool valid = m_coordinator->isValidPosition(member, m_trailingPositions[i].second);
+#if BF2_DEBUG_CHECKS
+        if (m_trailingPositions[i].first)
+        {
+            const Vec3& trail = m_trailingPositions[i].second;
+            if (trail.z * trail.z + trail.y * trail.y + trail.x * trail.x < 0.001f)
+            {
+                BF2_ASSERT_AS(false, "false")
+                    << "Available trailing position was (0, 0, 0). Should not have been marked as available.";
+            }
+        }
+#endif
         if (m_trailingPositions[i].first && !assigned && valid)
             return static_cast<int>(i);
     }
@@ -556,7 +702,15 @@ void SquadFormation::updateFormation()
         if (leaderSlotIndex == 0)
             return;
         Vec3 leaderPosition = {};
+#if BF2_DEBUG_CHECKS
+        // AIDLL_r asserts the result that the release images drop.
+        if (!leader->getPosition(leaderPosition))
+        {
+            BF2_ASSERT_AS(false, "false") << "Squad member should be alive here, so vehicle should exist!";
+        }
+#else
         leader->getPosition(leaderPosition); // Retail deliberately ignores validity.
+#endif
         if (!formationLeaderWithinRange(leaderPosition, squadPosition) && !m_b85)
             return;
 
@@ -773,6 +927,10 @@ void SquadFormation::leaveFormation(int memberIndex)
             break;
         }
     }
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(removed < m_numberOfSlots, "i < m_numberOfSlots")
+        << "Squad member could not leave formation! Was not there in the first place! Shouldn't happen if this fn is called!";
+#endif
 
     if (removed < m_numberOfSlots - 1 && m_slots[removed + 1]->hasSquadMemberAssigned)
     {
@@ -910,6 +1068,11 @@ void SquadFormation::swapSlots(int first, int second)
 {
     Slot* const a = m_slots[first];
     Slot* const b = m_slots[second];
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(a->hasSquadMemberAssigned && b->hasSquadMemberAssigned,
+                  "slot1->hasSquadMemberAssigned && slot2->hasSquadMemberAssigned")
+        << "Slots to be swapped does not have squad member assigned";
+#endif
     Slot* const temporary = new Slot(Slot::SwapTemporary());
     temporary->m_memberIndex = a->m_memberIndex;
     temporary->m_b24 = a->m_b24;
@@ -995,7 +1158,12 @@ float SquadFormation::getFormationMaxSpeed()
 // even when the scan finds no free slot. PE inlines updateMovementFlag(true).
 void SquadFormation::joinFormation(int memberIndex)
 {
+#if BF2_DEBUG_CHECKS
+    unsigned int i = 0;
+    for (; i < m_numberOfSlots; ++i)
+#else
     for (unsigned int i = 0; i < m_numberOfSlots; ++i)
+#endif
     {
         Slot* const slot = m_slots[i];
         if (!slot->hasSquadMemberAssigned)
@@ -1011,6 +1179,11 @@ void SquadFormation::joinFormation(int memberIndex)
 
     updateMovementFlag(true);
     m_coordinator->getSquadMember(memberIndex)->setHavePath(false);
+#if BF2_DEBUG_CHECKS
+    // Never fires: the scan leaves i at most m_numberOfSlots. AIDLL_r tests the same bound.
+    BF2_ASSERT_AS(i <= m_numberOfSlots, "i <= m_numberOfSlots")
+        << "No free slots! Shouldn't happen if this fn is called!";
+#endif
 }
 
 // An unoccupied slot zero leaves the old movement
@@ -1047,7 +1220,17 @@ void SquadFormation::updateMovementFlag(bool force)
 void SquadFormation::updateSlotZeroPos()
 {
     if (m_slots[0]->hasSquadMemberAssigned && m_coordinator->squadHasPosition())
+    {
+#if BF2_DEBUG_CHECKS
+        if (!getSlotWorldPos(getSquadMemberIndexAtSlot(0), m_v72))
+        {
+            BF2_ASSERT_AS(false, "false")
+                << "Squad member at formation pos 0 has no position. Should not be in formation in the first place!";
+        }
+#else
         getSlotWorldPos(getSquadMemberIndexAtSlot(0), m_v72);
+#endif
+    }
 }
 
 // Only the target-valid flags and slot indices are
@@ -1085,7 +1268,14 @@ void SquadFormation::updateFormationMaxSpeed()
             ++occupied;
             IAIObject* const vehicle =
                 m_coordinator->getSquadMember(slot->m_memberIndex)->getPlayer()->getCurrentVehicle();
+#if BF2_DEBUG_CHECKS
+            BF2_ASSERT(vehicle != 0) << "Squad member should be alive here, so vehicle should exist!";
+#endif
             Information* const info = informationManager->getInformation(vehicle->getInformation(m_side + 1));
+#if BF2_DEBUG_CHECKS
+            BF2_ASSERT_AS((info != 0) && info->getUnit() != 0, "(info != 0) && info->isUnit()")
+                << "Squad member should be alive here, so info should exist!";
+#endif
             const float speed = info->getMobile()->getMaxSpeed();
             if (m_formationMaxSpeed > speed)
                 m_formationMaxSpeed = speed;
@@ -1127,7 +1317,12 @@ void SquadFormation::setFormation()
         else
         {
             if (m_formation != FormationEchelonB)
+            {
+#if BF2_DEBUG_CHECKS
+                BF2_ASSERT_AS(false, "false") << "No formation assigned!";
+#endif
                 return;
+            }
 
             m_direction.x = 0.60000002f;
             m_direction.y = 0.0f;
@@ -1145,6 +1340,12 @@ void SquadFormation::setFormation()
         m_direction.z = 0.0f;
         setLineFormation();
     }
+#if BF2_DEBUG_CHECKS
+    else
+    {
+        BF2_ASSERT_AS(false, "false") << "No formation assigned!";
+    }
+#endif
 }
 
 // ELF 0x1AB830: slot zero at the origin, later slots alternate +/- direction.x on either side.
@@ -1331,14 +1532,25 @@ SquadFormation::~SquadFormation()
     m_trailingPositions.erase(m_trailingPositions.begin(), m_trailingPositions.end());
 }
 
-// ELF 0x1A9FB0. Shipped defect: the gap-checking loop has no checks left in this image.
+// ELF 0x1A9FB0. The release images keep the gap-checking loop with no check in it; with
+// BF2_DEBUG_CHECKS it holds AIDLL_r's assert.
 void SquadFormation::debugCheckNoFormationSlotGaps()
 {
     unsigned int last = m_numberOfSlots - 1;
     while (last && !m_slots[last]->hasSquadMemberAssigned)
         --last;
     if (last)
+#if BF2_DEBUG_CHECKS
+    {
+        for (unsigned int index = 0; index <= last; ++index)
+        {
+            BF2_ASSERT_AS(m_slots[index]->hasSquadMemberAssigned, "slot->hasSquadMemberAssigned")
+                << "Gap found in slot " << index;
+        }
+    }
+#else
         for (unsigned int index = 0; index <= last; ++index) {}
+#endif
 }
 
 // ELF 0x1AA7E0.

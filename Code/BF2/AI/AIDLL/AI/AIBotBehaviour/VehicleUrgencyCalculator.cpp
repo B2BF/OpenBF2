@@ -43,6 +43,7 @@
 #include "../../../AIInterface/BFKnowledge/BFTimer.h"
 #include "../../../AIInterface/BFKnowledge/IAIObject.h"
 #include "../../../../Math/Vec3.h"
+#include "../../../../Core/DebugChecks.h"
 
 namespace dice {
 namespace hfe {
@@ -177,15 +178,34 @@ float calculateVehicleFireUrgency(Bot* bot, Information* vehicle,
                                                           const float* enemyStrengths, const float* weights,
                                                           int, bool flag, Information* current, int side)
 {
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(vehicle != 0, "myInfo != 0") << "No info.";
+    const int n = strengthCount();
+    IPIPhysical* const physical = vehicle->getPhysical();
+    IPIUnit* const unit = vehicle->getUnit();
+    BF2_ASSERT_AS(physical != 0, "myPhysical != 0") << "No physical";
+    BF2_ASSERT_AS(unit != 0, "myUnit != 0") << "No unit";
+    const int ownType = physical->getStrengthType();
+#else
     const int n = strengthCount();
     IPIUnit* const unit = vehicle->getUnit();
     const int ownType = vehicle->getPhysical()->getStrengthType();
+#endif
     const bool exposed = unit->hasExposedSoldier();
     if (closeAndShouldAvoidVehiclesImpl(vehicle, side, bot))
         return 0.0f;
     int soldierType = 0;
     if (exposed)
+    {
+#if BF2_DEBUG_CHECKS
+        Information* const soldier = soldierInfo(bot, side);
+        BF2_ASSERT(soldier != 0) << "No information on default vehicle.";
+        BF2_ASSERT_AS(soldier->getPhysical() != 0, "soldier->isPhysical()") << "Default vehicle is not physical.";
+        soldierType = soldier->getPhysical()->getStrengthType();
+#else
         soldierType = soldierInfo(bot, side)->getPhysical()->getStrengthType();
+#endif
+    }
     const bool usable = vehicle != current || !flag;
     float strengths[kMaxStrengths];
     for (int i = 0; i < n; ++i)
@@ -224,6 +244,10 @@ float calculateVehicleMoveUrgency(Information* vehicle, int side, Bot* bot, bool
         if (mobile && (primary != current || !flag))
         {
             IPIUnit* const unit = primary->getUnit();
+#if BF2_DEBUG_CHECKS
+            BF2_ASSERT_AS(unit != 0, "pObjUnit") << "Unit plugin missing: " << primary->getObjectTypeName();
+            BF2_ASSERT_AS(mobile != 0, "pObjMobile") << "Mobile plugin missing: " << primary->getObjectTypeName();
+#endif
             if (!unit->isOccupied())
             {
                 float urgency = 0.0f;
@@ -232,6 +256,11 @@ float calculateVehicleMoveUrgency(Information* vehicle, int side, Bot* bot, bool
                     const double now =
                         static_cast<const IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getGameTime();
                     const double since = now - unit->getLastPlayerPossesionTime();
+#if BF2_DEBUG_CHECKS
+                    // AIDLL_r tests the difference on both sides, so this never fires.
+                    BF2_ASSERT_AS(since < 2.0 || since >= 0, "timeDiff < 2.0 || timeDiff >= 0")
+                        << "Timer hasn't been reset properly";
+#endif
                     if (since < 15.0)
                         urgency = (1.0f - static_cast<float>(since / 15.0)) * (mobile->getMaxSpeed() * 4.0f);
                 }
@@ -272,6 +301,9 @@ float calculateFireStrength(Bot* bot, Information* vehicle, int side, const floa
     const int n = strengthCount();
     float fireThreat = 0.0f;
     bool engaged = false;
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(vehicle != 0, "myInfo != 0") << "No info.";
+#endif
     const Vec3& position = vehicle->getPosition();
     float maxRange = 50.0f;
     IPIUnit* const unit = vehicle->getUnit();
@@ -305,6 +337,9 @@ float calculateFireStrength(Bot* bot, Information* vehicle, int side, const floa
     if (!vehicle->isPrimary())
     {
         Information* const primary = infoOf(vehicle->getPrimaryObject(bot->getSide()));
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(primary != 0, "prim");
+#endif
         if (!primary->getUnit() || current == primary || !primary->getUnit()->isOccupied())
         {
             noMobile = true;
@@ -321,11 +356,25 @@ float calculateFireStrength(Bot* bot, Information* vehicle, int side, const floa
         driven = vehicle->getMobile();
         noMobile = driven == 0;
     }
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(physical != 0, "myPhysical != 0") << "No physical " << vehicle->getAIName();
+    BF2_ASSERT_AS(unit != 0, "myUnit != 0") << "No unit " << vehicle->getAIName();
+    BF2_ASSERT_AS(control != 0, "myControlInfo") << "No controlInfo " << vehicle->getAIName();
+#endif
     const int ownType = physical->getStrengthType();
     const bool exposed = unit->hasExposedSoldier();
     int soldierType = 0;
     if (exposed)
+    {
+#if BF2_DEBUG_CHECKS
+        Information* const soldier = soldierInfo(bot, side);
+        BF2_ASSERT(soldier != 0) << "No information on default vehicle.";
+        BF2_ASSERT_AS(soldier->getPhysical() != 0, "soldier->isPhysical()") << "Default vehicle is not physical.";
+        soldierType = soldier->getPhysical()->getStrengthType();
+#else
         soldierType = soldierInfo(bot, side)->getPhysical()->getStrengthType();
+#endif
+    }
 
     // A seat that must borrow the soldier's weapons scores with the soldier's row and ranges.
     IAIObject* const object = vehicle->getAIObject();
@@ -353,7 +402,15 @@ float calculateFireStrength(Bot* bot, Information* vehicle, int side, const floa
             if (!armament && !object->getUnit()->mustBorrowArmament(object))
                 return 0.0f;
             if (!armament)
+            {
+#if BF2_DEBUG_CHECKS
+                Information* const soldier = soldierInfo(bot, side);
+                BF2_ASSERT(soldier != 0) << "No information on default vehicle.";
+                armament = soldier->getArmament();
+#else
                 armament = soldierInfo(bot, side)->getArmament();
+#endif
+            }
             const std::vector<unsigned int> weapons = armament->getWeapons();
             for (unsigned int i = 0; i < weapons.size(); ++i)
             {
@@ -640,7 +697,13 @@ float calculateVehicleUrgency(Bot* bot, Information* vehicle, const float* stren
     static double allowedTimeDiff = 15.0;
 
     IPIPhysical* const physical = vehicle->getPhysical();
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(physical != 0, "pObjPhysical") << "Physical plugin missing: " << vehicle->getObjectTypeName();
+#endif
     IPIUnit* const unit = vehicle->getUnit();
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(unit != 0, "pObjUnit") << "Unit plugin missing: " << vehicle->getObjectTypeName();
+#endif
     if (vehicle->isBooked() && !vehicle->isBookedBy(bot->getPlayerId()))
         return 0.0f;
     if (vehicle != current && !vehicle->isOfType(ITAir))
@@ -668,6 +731,9 @@ float calculateVehicleUrgency(Bot* bot, Information* vehicle, const float* stren
     if (vehicle->getSide() == side)
     {
         const double since = now - unit->getLastPlayerPossesionTime();
+#if BF2_DEBUG_CHECKS
+        BF2_ASSERT_AS(now < 2.0 || since >= 0.0, "time < 2.0 || timeDiff >= 0.0") << "Timer hasn't been reset properly";
+#endif
         if (since < allowedTimeDiff)
             urgency = static_cast<float>(1.0 / allowedTimeDiff * since) * urgency;
     }

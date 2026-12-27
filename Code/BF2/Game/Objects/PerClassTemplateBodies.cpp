@@ -607,8 +607,8 @@ GrapplingHookRopeTemplate::GrapplingHookRopeTemplate()
     // _S_empty_rep_storage construction does. This is the slot the compact pass called "1".
     m_player = 0;                                // +0x170
 
-    _float174 = 14.0f;                           // +0x174
-    _dword178 = 28;                              // +0x178 (0x1C)
+    m_maxRopeLength = 14.0f;                     // +0x174
+    m_numberOfLinks = 28;                        // +0x178
 
     m_ropeUnusedLifetime = 40.0f;                // +0x17C (no console property)
     m_throwStrength = 0.00125f;                  // +0x180

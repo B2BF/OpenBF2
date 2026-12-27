@@ -1,11 +1,15 @@
 // The AI script vocabulary: stream operators for the AI enums. AI/Main/AIStreamOperators.cpp is an
 // attested FILE symbol of libaidll.so (its static initializer is named after the TU's first function,
 // operator>>(istream&, vector<unsigned>&) 0x3C4150); the text runs to 0x3C9170.
+//
+// With BF2_DEBUG_CHECKS the operators also make the reports AIDLL_r.dll (0x100D3000-0x100DAB00)
+// makes for a value or token they do not know, message text and all. 1.50 compiles them out.
 
 // static init: ELF 0x3C9170 (__tcf_0 0x3C91D0, _GLOBAL__I 0x3C9200): <iostream>'s Init object only.
 #include <iostream>
 
 #include "AIStreamOperators.h"
+#include "../../../../Core/DebugChecks.h"
 #include "../../../../Core/StringUtil.h"
 #include "../../../../IO/Input/Input.h"
 
@@ -37,6 +41,30 @@ int readAIEnumSpelling(std::istream& in, const AIEnumSpelling* table, int count,
     }
     return fallback;
 }
+
+#if BF2_DEBUG_CHECKS
+// The same lookup as AIDLL_r's extractors make it: a token that matches no spelling is reported as
+// "Error: <token><unknownSuffix>" before the fallback is answered. The report carries this
+// helper's line rather than the extractor's.
+int readAIEnumSpelling(std::istream& in, const AIEnumSpelling* table, int count, int fallback,
+                       const char* unknownSuffix)
+{
+    std::string token;
+    in >> token;
+    for (int i = 0; i < count; ++i)
+    {
+        if (token.compare(table[i].name) == 0)
+            return table[i].value;
+    }
+    BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << token << unknownSuffix;
+    return fallback;
+}
+
+// Appends the AIDLL_r report text to a readAIEnumSpelling call; the release build drops it.
+#define AI_ENUM_UNKNOWN(suffix) , suffix
+#else
+#define AI_ENUM_UNKNOWN(suffix)
+#endif
 
 } // anonymous namespace
 
@@ -88,7 +116,7 @@ static const AIEnumSpelling kTemperatureTreeNodeSpellings[] = {
 std::istream& operator>>(std::istream& in, TemperatureTreeNode& value)
 {
     value = static_cast<TemperatureTreeNode>(readAIEnumSpelling(in, kTemperatureTreeNodeSpellings,
-        sizeof(kTemperatureTreeNodeSpellings) / sizeof(kTemperatureTreeNodeSpellings[0]), -1));
+        sizeof(kTemperatureTreeNodeSpellings) / sizeof(kTemperatureTreeNodeSpellings[0]), -1 AI_ENUM_UNKNOWN(" is not a known TemperatureTreeNode")));
     return in;
 }
 
@@ -106,7 +134,7 @@ static const AIEnumSpelling kCombatStrengthTypeSpellings[] = {
 std::istream& operator>>(std::istream& in, CombatStrengthType& value)
 {
     value = static_cast<CombatStrengthType>(readAIEnumSpelling(in, kCombatStrengthTypeSpellings,
-        sizeof(kCombatStrengthTypeSpellings) / sizeof(kCombatStrengthTypeSpellings[0]), 6));
+        sizeof(kCombatStrengthTypeSpellings) / sizeof(kCombatStrengthTypeSpellings[0]), 6 AI_ENUM_UNKNOWN(" is an unknown Combat Strength Type.")));
     return in;
 }
 
@@ -122,7 +150,7 @@ static const AIEnumSpelling kLandingZoneDirectionSpellings[] = {
 std::istream& operator>>(std::istream& in, LandingZoneDirection& value)
 {
     value = static_cast<LandingZoneDirection>(readAIEnumSpelling(in, kLandingZoneDirectionSpellings,
-        sizeof(kLandingZoneDirectionSpellings) / sizeof(kLandingZoneDirectionSpellings[0]), 4));
+        sizeof(kLandingZoneDirectionSpellings) / sizeof(kLandingZoneDirectionSpellings[0]), 4 AI_ENUM_UNKNOWN(" is an unknown ConditionSide.")));
     return in;
 }
 
@@ -138,7 +166,7 @@ static const AIEnumSpelling kConditionStrengthSpellings[] = {
 
 std::istream& operator>>(std::istream& in, StrategyCondition::ConditionStrength& value)
 {
-    value = static_cast<StrategyCondition::ConditionStrength>(readAIEnumSpelling(in, kConditionStrengthSpellings, sizeof(kConditionStrengthSpellings) / sizeof(kConditionStrengthSpellings[0]), 6));
+    value = static_cast<StrategyCondition::ConditionStrength>(readAIEnumSpelling(in, kConditionStrengthSpellings, sizeof(kConditionStrengthSpellings) / sizeof(kConditionStrengthSpellings[0]), 6 AI_ENUM_UNKNOWN(" is an unknown ConditionStrength.")));
     return in;
 }
 
@@ -151,7 +179,7 @@ static const AIEnumSpelling kCompareTypeSpellings[] = {
 
 std::istream& operator>>(std::istream& in, StrategyCondition::CompareType& value)
 {
-    value = static_cast<StrategyCondition::CompareType>(readAIEnumSpelling(in, kCompareTypeSpellings, sizeof(kCompareTypeSpellings) / sizeof(kCompareTypeSpellings[0]), 3));
+    value = static_cast<StrategyCondition::CompareType>(readAIEnumSpelling(in, kCompareTypeSpellings, sizeof(kCompareTypeSpellings) / sizeof(kCompareTypeSpellings[0]), 3 AI_ENUM_UNKNOWN(" is an unknown CompareType.")));
     return in;
 }
 
@@ -164,7 +192,7 @@ static const AIEnumSpelling kConditionSideSpellings[] = {
 
 std::istream& operator>>(std::istream& in, StrategyCondition::ConditionSide& value)
 {
-    value = static_cast<StrategyCondition::ConditionSide>(readAIEnumSpelling(in, kConditionSideSpellings, sizeof(kConditionSideSpellings) / sizeof(kConditionSideSpellings[0]), 3));
+    value = static_cast<StrategyCondition::ConditionSide>(readAIEnumSpelling(in, kConditionSideSpellings, sizeof(kConditionSideSpellings) / sizeof(kConditionSideSpellings[0]), 3 AI_ENUM_UNKNOWN(" is an unknown ConditionSide.")));
     return in;
 }
 
@@ -192,7 +220,7 @@ static const AIEnumSpelling kCompareSpellings[] = {
 
 std::istream& operator>>(std::istream& in, StrategyCondition::Compare& value)
 {
-    value = static_cast<StrategyCondition::Compare>(readAIEnumSpelling(in, kCompareSpellings, sizeof(kCompareSpellings) / sizeof(kCompareSpellings[0]), 9));
+    value = static_cast<StrategyCondition::Compare>(readAIEnumSpelling(in, kCompareSpellings, sizeof(kCompareSpellings) / sizeof(kCompareSpellings[0]), 9 AI_ENUM_UNKNOWN(" is an unknown Compare.")));
     return in;
 }
 
@@ -247,7 +275,7 @@ static const AIEnumSpelling kConditionalSpellings[] = {
 
 std::istream& operator>>(std::istream& in, StrategyCondition::Conditional& value)
 {
-    value = static_cast<StrategyCondition::Conditional>(readAIEnumSpelling(in, kConditionalSpellings, sizeof(kConditionalSpellings) / sizeof(kConditionalSpellings[0]), 44));
+    value = static_cast<StrategyCondition::Conditional>(readAIEnumSpelling(in, kConditionalSpellings, sizeof(kConditionalSpellings) / sizeof(kConditionalSpellings[0]), 44 AI_ENUM_UNKNOWN(" is an unknown Conditional.")));
     return in;
 }
 
@@ -280,7 +308,9 @@ std::ostream& operator<<(std::ostream& out, AIStrategicObject::StrategicObjectTy
     case AIStrategicObject::Safe:           out << "Safe"; break;
     case AIStrategicObject::Enemy:          out << "Enemy"; break;
     case AIStrategicObject::NeutralType:    out << "Neutral"; break;
-    default: break;
+    default:
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(type) << " is an unknown Compare"; // AIDLL_r 0x100D4340
+        break;
     }
     return out;
 }
@@ -315,7 +345,7 @@ static const AIEnumSpelling kStrategicObjectTypeSpellings[] = {
 
 std::istream& operator>>(std::istream& in, AIStrategicObject::StrategicObjectType& value)
 {
-    value = static_cast<AIStrategicObject::StrategicObjectType>(readAIEnumSpelling(in, kStrategicObjectTypeSpellings, sizeof(kStrategicObjectTypeSpellings) / sizeof(kStrategicObjectTypeSpellings[0]), 27));
+    value = static_cast<AIStrategicObject::StrategicObjectType>(readAIEnumSpelling(in, kStrategicObjectTypeSpellings, sizeof(kStrategicObjectTypeSpellings) / sizeof(kStrategicObjectTypeSpellings[0]), 27 AI_ENUM_UNKNOWN(" is an unknown Compare.")));
     return in;
 }
 
@@ -344,7 +374,9 @@ std::ostream& operator<<(std::ostream& out, BotLodLevel lod)
     case 1: out << "BLLMedium"; break;
     case 2: out << "BLLLight"; break;
     case 3: out << "BLLNone"; break;
-    default: break;
+    default:
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(lod) << " is an unknown CompareSide"; // AIDLL_r 0x100D4F80
+        break;
     }
     return out;
 }
@@ -363,7 +395,16 @@ std::istream& operator>>(std::istream& in, BotLodLevel& lod)
     else if (token.compare("BLLLight") == 0 || token.compare("Light") == 0 || token.compare("2") == 0)
         lod = static_cast<BotLodLevel>(2);
     else
+    {
+#if BF2_DEBUG_CHECKS
+        // AIDLL_r 0x100D9A50 compares the last two spellings only to decide whether to report.
+        if (token.compare("BLLNone") != 0 && token.compare("None") != 0)
+        {
+            BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << token << " is an unknown ConditionSide.";
+        }
+#endif
         lod = static_cast<BotLodLevel>(3);   // BotMain.h's enum has no name for 3 (BLLNone)
+    }
     return in;
 }
 
@@ -386,7 +427,13 @@ std::ostream& operator<<(std::ostream& out, BAPConditionType type)
     };
     const unsigned int index = static_cast<unsigned int>(type);   // `ja` default: unsigned bound
     if (index < 59 && kNames[index])
+    {
         out << kNames[index];
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(type) << " is an unknown Condition";
+    }
     return out;
 }
 
@@ -406,7 +453,13 @@ std::ostream& operator<<(std::ostream& out, BAPStatementType type)
     };
     const unsigned int index = static_cast<unsigned int>(type);
     if (index < 45 && kNames[index])
+    {
         out << kNames[index];
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(type) << " is an unknown CompareSide";
+    }
     return out;
 }
 
@@ -461,7 +514,7 @@ static const AIEnumSpelling kStatementTypeSpellings[] = {
 
 std::istream& operator>>(std::istream& in, BAPStatementType& type)
 {
-    type = static_cast<BAPStatementType>(readAIEnumSpelling(in, kStatementTypeSpellings, sizeof(kStatementTypeSpellings) / sizeof(kStatementTypeSpellings[0]), 45));
+    type = static_cast<BAPStatementType>(readAIEnumSpelling(in, kStatementTypeSpellings, sizeof(kStatementTypeSpellings) / sizeof(kStatementTypeSpellings[0]), 45 AI_ENUM_UNKNOWN(" is an unknown ConditionSide.")));
     return in;
 }
 
@@ -565,7 +618,13 @@ std::ostream& operator<<(std::ostream& out, InformationType value)
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 27)
+    {
         out << kInformationNames[index];
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Unknown InformationType";
+    }
     return out;
 }
 
@@ -601,7 +660,7 @@ std::istream& operator>>(std::istream& in, InformationType& value)
         { "ITNoTemperature", 23 },
         { "ITHelicopter", 5 },
     };
-    value = static_cast<InformationType>(readAIEnumSpelling(in, spellings, 27, -1));
+    value = static_cast<InformationType>(readAIEnumSpelling(in, spellings, 27, -1 AI_ENUM_UNKNOWN(" is not a known InformationType")));
     return in;
 }
 
@@ -678,7 +737,13 @@ std::ostream& operator<<(std::ostream& out, io::PlayerInputMap value)
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 65 && kPlayerInputNames[index])
+    {
         out << kPlayerInputNames[index];
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Unknown PlayerInputMap";
+    }
     return out;
 }
 
@@ -733,7 +798,7 @@ std::istream& operator>>(std::istream& in, io::PlayerInputMap& value)
         { "PINone", 64 },
     };
     value = static_cast<io::PlayerInputMap>(readAIEnumSpelling(in, spellings,
-        sizeof(spellings) / sizeof(spellings[0]), -1));
+        sizeof(spellings) / sizeof(spellings[0]), -1 AI_ENUM_UNKNOWN(" is not a known PlayerInputMap")));
     return in;
 }
 
@@ -742,7 +807,13 @@ std::ostream& operator<<(std::ostream& out, TemperatureTreeNode value)
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 41)
+    {
         out << kTemperatureTreeNodeSpellings[index].name;
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Unknown TemperatureTreeNode";
+    }
     return out;
 }
 
@@ -760,7 +831,13 @@ std::ostream& operator<<(std::ostream& out, CombatStrengthType value)
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 7)
+    {
         out << kCombatStrengthNames[index];
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(value) << " is an unknown Combat Strength Type";
+    }
     return out;
 }
 
@@ -774,7 +851,13 @@ std::ostream& operator<<(std::ostream& out, StrategyCondition::ConditionType val
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 3)
+    {
         out << kConditionTypeNames[index];
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(value) << " is an unknown Condition Type";
+    }
     return out;
 }
 
@@ -784,7 +867,7 @@ std::istream& operator>>(std::istream& in, StrategyCondition::ConditionType& val
     static const AIEnumSpelling spellings[] = {
         { "Constant", 0 }, { "Homogeneous", 1 }, { "Heterogeneous", 2 }
     };
-    value = static_cast<StrategyCondition::ConditionType>(readAIEnumSpelling(in, spellings, 3, 4));
+    value = static_cast<StrategyCondition::ConditionType>(readAIEnumSpelling(in, spellings, 3, 4 AI_ENUM_UNKNOWN(" is an unknown ConditionType.")));
     return in;
 }
 
@@ -793,7 +876,13 @@ std::ostream& operator<<(std::ostream& out, StrategyCondition::ConditionStrength
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 6)
+    {
         out << kConditionStrengthSpellings[index].name;
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(value) << " is an unknown Condition Strength";
+    }
     return out;
 }
 
@@ -802,7 +891,13 @@ std::ostream& operator<<(std::ostream& out, StrategyCondition::CompareType value
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 3)
+    {
         out << kCompareTypeSpellings[index].name;
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(value) << " is an unknown CompareType";
+    }
     return out;
 }
 
@@ -811,7 +906,13 @@ std::ostream& operator<<(std::ostream& out, StrategyCondition::ConditionSide val
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 3)
+    {
         out << kConditionSideSpellings[index].name;
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(value) << " is an unknown CompareSide";
+    }
     return out;
 }
 
@@ -820,7 +921,13 @@ std::ostream& operator<<(std::ostream& out, StrategyCondition::Compare value)
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 9)
+    {
         out << kCompareSpellings[index * 2].name;
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(value) << " is an unknown Compare";
+    }
     return out;
 }
 
@@ -875,7 +982,13 @@ std::ostream& operator<<(std::ostream& out, StrategyCondition::Conditional value
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 44)
+    {
         out << kConditionalNames[index];
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(value) << " is an unknown Conditional";
+    }
     return out;
 }
 
@@ -902,7 +1015,13 @@ std::ostream& operator<<(std::ostream& out, KitType value)
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 13)
+    {
         out << kKitNames[index];
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(value) << " is an unknown CompareSide";
+    }
     return out;
 }
 
@@ -924,7 +1043,7 @@ std::istream& operator>>(std::istream& in, KitType& value)
         { "KTExtended5", 11 }, { "Extended5", 11 }, { "11", 11 },
         { "KTExtended6", 12 }, { "Extended6", 12 }, { "12", 12 },
     };
-    value = static_cast<KitType>(readAIEnumSpelling(in, spellings, 39, 13));
+    value = static_cast<KitType>(readAIEnumSpelling(in, spellings, 39, 13 AI_ENUM_UNKNOWN(" is an unknown ConditionSide.")));
     return in;
 }
 
@@ -940,7 +1059,13 @@ std::ostream& operator<<(std::ostream& out, LandingZoneDirection value)
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 5)
+    {
         out << kLandingZoneNames[index];
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(value) << " is an unknown LandingZoneDirection";
+    }
     return out;
 }
 
@@ -954,9 +1079,18 @@ std::ostream& operator<<(std::ostream& out, StatusMap::Status value)
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 3)
+    {
         out << kStatusNames[index];
+    }
     else
+    {
+        // AIDLL_r 0x100D5DE0 prints 3 ("Unknown") without a report.
+        if (index != 3)
+        {
+            BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(value) << " is an unknown Status";
+        }
         out << "Unknown";
+    }
     return out;
 }
 
@@ -970,9 +1104,18 @@ std::ostream& operator<<(std::ostream& out, mesh::MeshType value)
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 3)
+    {
         out << kMeshNames[index];
+    }
     else
+    {
+        // AIDLL_r 0x100D5F00 prints 4 ("Error") without a report.
+        if (index != 4)
+        {
+            BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(value) << " is an unknown Status";
+        }
         out << "Error";
+    }
     return out;
 }
 
@@ -1017,9 +1160,14 @@ std::ostream& operator<<(std::ostream& out, MTStatus value)
 {
     const unsigned index = static_cast<unsigned>(value);
     if (index < 15)
+    {
         out << kMTStatusNames[index];
+    }
     else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << static_cast<int>(value) << " is an unknown Status"; // AIDLL_r 0x100D6020
         out << "Error";
+    }
     return out;
 }
 

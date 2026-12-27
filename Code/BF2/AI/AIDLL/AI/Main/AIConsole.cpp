@@ -27,6 +27,7 @@
 #include "../../../AIInterface/BFKnowledge/BFTerrain.h"
 #include "../../../AIInterface/BFKnowledge/IAIObject.h"
 #include "../../../../Core/Debug.h"
+#include "../../../../Core/DebugChecks.h"
 #include "../../../../Core/StringUtil.h"
 #include "../../../../IO/File/File.h"
 #include "../../../../Math/Mat4.h"
@@ -58,6 +59,11 @@ AIConsole::AIConsole()
     : m_activeBehaviourModifiers(), m_gap44()
 {
     // Publishes this console as the active singleton.
+#if BF2_DEBUG_CHECKS
+    // AIDLL_r 0x10069E60. Kept out of the release build entirely: even dead, the assert changes
+    // MSVC's inlining in this large constructor.
+    BF2_ASSERT_AS(m_instance == 0, "m_instance == 0") << "Singleton can't be initialied more than one time";
+#endif
     m_instance = this;
 
     // the forty-two BAP primitives, in the binary's registration order
@@ -189,6 +195,7 @@ IAIMain* AIConsole::getActiveAIMain()
 // ELF 0x396170. Empty in the dedicated image.
 void AIConsole::debug()
 {
+    BF2_ASSERT(false) << "Assert induced by the 'ai.debug' console command."; // AIDLL_r 0x1005FEC0
 }
 
 // ELF 0x3934B0. Empty in the dedicated image.
@@ -232,8 +239,12 @@ ISensingAgentPattern* AIConsole::getSensingAgentPatternFromName(std::string name
 // ELF 0x38FA00. Initializes AI from a level script, unless a runtime already exists.
 void AIConsole::init(int n)
 {
+    // AIDLL_r 0x100615F0.
     if (getActiveAIMain())
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: AI already initialized";
         return;
+    }
 
     AIMain* const aiMain = new AIMain();
     checkPointer(aiMain);
@@ -248,46 +259,102 @@ void AIConsole::init(int n)
 
     // SquadManager registers itself as a singleton; AIConsole owns it through that pointer.
     (void)squadManager;
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Successfully initialized AI";
 }
 
 // ELF 0x38FCF0. Unknown modifier names are inserted with a null value.
 int AIConsole::addBot(std::string name, int side, std::string modifiers, std::string equipment)
 {
-    if (!IAIMain::m_instance || static_cast<unsigned int>(side) > 2)
+    // AIDLL_r 0x10067300.
+    if (!IAIMain::m_instance)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No active AI Main";
         return -1;
+    }
+    if (static_cast<unsigned int>(side) > 2)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Side is invalid: " << side;
+        return -1;
+    }
     IAIObject* object = 0;
     if (equipment != "NoEquipment")
     {
         object = static_cast<IAIObjectEnvironment*>(CommonSingletonServer::m_iaiObjectEnvironment)
             ->getObjectFromName(equipment);
         if (!object)
+        {
+            BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Object '" << equipment << "' doesn't exist";
             return -1;
+        }
     }
     const int playerId = static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory)
         ->getPlayerIdFromName(name);
     if (playerId == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: cannot find player for player name " << name;
         return -1;
+    }
     float* const weights = m_behaviourModifiers[modifiers];
-    if (!weights || !static_cast<AIMain*>(IAIMain::m_instance)->addBot(playerId, side, weights, object))
+    if (!weights)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Personality '" << modifiers << "' doesn't exist";
         return -1;
+    }
+    if (!static_cast<AIMain*>(IAIMain::m_instance)->addBot(playerId, side, weights, object))
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error while adding bot";
+        return -1;
+    }
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Successfully added bot";
     return IBotManager::instance->getBotCount() - 1;
 }
 
 // ELF 0x38FF90. The shipped command refuses the operation with an Error diagnostic.
-int AIConsole::addUnspawnedBot(std::string, int, std::string)
+int AIConsole::addUnspawnedBot(std::string name, int side, std::string)
 {
     Debug(DebugTypeError, "AI/AIDLL/AI/Main/AIConsole.cpp", 363, "") << "Does not work";
+    // AIDLL_r 0x10067790 goes on to report why the bot could not be added; 1.50 keeps only the
+    // Error above. The player is not looked up: the last report is unconditional.
+    if (!getActiveAIMain())
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No active AI Main";
+    }
+    else if (static_cast<unsigned int>(side) > 2)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Side is invalid: " << side;
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Player '" << name << "' doesn't exist";
+    }
     return -1;
 }
 
 // ELF 0x3900A0.
 void AIConsole::updateBot(int id)
 {
+    // AIDLL_r 0x10061750.
     if (!getActiveAIMain())
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No active AI Main";
         return;
+    }
     Bot* const bot = getBotFromId(id);
     if (bot)
-        bot->updateBot();
+    {
+        if (bot->updateBot())
+        {
+            BF2_DEBUG_MESSAGE(DebugTypeDebug) << "Successfully updated bot";
+        }
+        else
+        {
+            BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error while updating bot";
+        }
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Illegal bot id";
+    }
 }
 
 // ELF 0x390100. The effector call is respawnBot, despite the command's name.
@@ -343,7 +410,10 @@ void AIConsole::killAllBots()
 {
     IBotManager* const manager = IBotManager::instance;
     if (!manager)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "No active BotManager found."; // AIDLL_r 0x1005F7D0
         return;
+    }
     const int count = manager->getBotCount();
     for (int i = 0; i < count; ++i)
     {
@@ -356,15 +426,29 @@ void AIConsole::killAllBots()
 // ELF 0x392950.
 Bot* AIConsole::getBotFromId(int id)
 {
+#if BF2_DEBUG_CHECKS
+    if (!IBotManager::instance)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "No active botmanager"; // AIDLL_r 0x1005FA30
+        return 0;
+    }
+    return IBotManager::instance->getBotFromId(id);
+#else
+    // The 1.50 form, so the release build keeps its block order.
     return IBotManager::instance ? IBotManager::instance->getBotFromId(id) : 0;
+#endif
 }
 
 // ELF 0x391D40.
 void AIConsole::botMoveTo(float radius, Vec3 position, int id)
 {
+    // AIDLL_r 0x100662F0.
     Bot* const bot = getBotFromId(id);
     if (!bot)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Illegal bot id";
         return;
+    }
     std::list<Vec3> positions;
     positions.push_back(position);
     Information* const equipment = informationManager->getInformation(bot->getCurrentEquipment());
@@ -379,22 +463,36 @@ void AIConsole::botMoveTo(float radius, Vec3 position, int id)
 // ELF 0x391EE0.
 void AIConsole::botFlyTo(int id, float first, float second, float third, Vec3 position)
 {
+    // AIDLL_r 0x10066450.
     Bot* const bot = getBotFromId(id);
     if (!bot)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Illegal bot id";
         return;
+    }
     std::list<Vec3> positions;
     positions.push_back(position);
     Information* const equipment = informationManager->getInformation(bot->getCurrentEquipment());
     if (equipment && equipment->isOfType(ITAir))
+    {
         bot->setWaypoints(new WPAltitudeMoveTo(first, second, third, 1, positions));
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Not a flying bot";
+    }
 }
 
 // ELF 0x392040. The flags retain count + 1 even when count exceeds the three supplied points.
 void AIConsole::botSetWaypoints_Patrol(int id, float radius, int count, Vec3 a, Vec3 b, Vec3 c)
 {
+    // AIDLL_r 0x10066620.
     Bot* const bot = getBotFromId(id);
     if (!bot)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Illegal bot id";
         return;
+    }
     std::list<Vec3> positions;
     if (count > 0) positions.push_back(a);
     if (count > 1) positions.push_back(b);
@@ -405,9 +503,13 @@ void AIConsole::botSetWaypoints_Patrol(int id, float radius, int count, Vec3 a, 
 // ELF 0x3921D0.
 void AIConsole::botSetWaypoints_Patrol3d(int id, float radius, int count, Vec3 a, Vec3 b, Vec3 c)
 {
+    // AIDLL_r 0x10066790.
     Bot* const bot = getBotFromId(id);
     if (!bot)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Illegal bot id";
         return;
+    }
     std::list<Vec3> positions;
     if (count > 0) positions.push_back(a);
     if (count > 1) positions.push_back(b);
@@ -419,43 +521,83 @@ void AIConsole::botSetWaypoints_Patrol3d(int id, float radius, int count, Vec3 a
 // ELF 0x392380.
 void AIConsole::botGiveOrder(int id, std::string behaviour, std::string modifiers)
 {
+    // AIDLL_r 0x10067AE0.
     Bot* const bot = getBotFromId(id);
     if (!bot)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Illegal bot id";
         return;
+    }
     const int behaviourId = BotBehaviourManager::m_instance->getBehaviourId(behaviour);
     if (behaviourId == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Behaviour '" << behaviour << "' doesn't exist";
         return;
+    }
     float* const weights = m_behaviourModifiers[modifiers];
     if (weights)
+    {
         bot->recieveOrder(new BotOrder(weights, static_cast<unsigned char>(behaviourId)));
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Behaviour modifiers '" << modifiers << "' doesn't exist";
+    }
 }
 
 // ELF 0x390D50: names behaviour `id` (while AI settings exist).
 void AIConsole::setBehaviour(int id, std::string name)
 {
     if (CommonSingletonServer::m_iaiSettings)
+    {
         BotBehaviourManager::m_instance->setBehaviourName(id, name);
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No active AI Setting"; // AIDLL_r 0x1005F8A0
+    }
 }
 
 // ELF 0x390DE0.
 std::string AIConsole::getBehaviour(int id)
 {
+#if BF2_DEBUG_CHECKS
+    if (!CommonSingletonServer::m_iaiSettings)
+    {
+        // AIDLL_r 0x1005F960 says "AI Main" although it tests the settings.
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No active AI Main";
+        return "";
+    }
+    return BotBehaviourManager::m_instance->getBehaviourName(id);
+#else
+    // The 1.50 form, so the release build keeps its block order.
     return CommonSingletonServer::m_iaiSettings ? BotBehaviourManager::m_instance->getBehaviourName(id) : "";
+#endif
 }
 
 // ELF 0x390E60: nothing while the bot limit is unset (IAISettings slot 0 getMaxNBots() == -1)
 // or for an unknown vehicle (+0x54 getVehicle) or behaviour; otherwise IAISettingsModifier +0x18.
 void AIConsole::setVehicleDefaultBehaviour(std::string& vehicleName, std::string& behaviourName)
 {
+    // AIDLL_r 0x100629C0.
     IAISettings* const settings = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings);
     if (settings->getMaxNBots() == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: MaxNBots must be set before adding behaviours";
         return;
+    }
     const int vehicle = settings->getVehicle(vehicleName);
     if (vehicle == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Vehicle '" << vehicleName << "' doesn't exist";
         return;
+    }
     const int behaviour = BotBehaviourManager::m_instance->getBehaviourId(behaviourName);
     if (behaviour == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Setting default behaviour " << behaviourName << " for vehicle " << vehicleName;
         return;
+    }
     static_cast<IAISettingsModifier*>(CommonSingletonServer::m_iaiSettingsModifier)
         ->setDefaultBehaviour(vehicle, behaviour);
 }
@@ -468,15 +610,25 @@ void AIConsole::setVehicleBehaviour(std::string vehicleName, std::string behavio
                                     std::string createFunctionName, std::string patternName,
                                     int mode, std::string urgeCurveName, std::string modifiersName)
 {
+    // AIDLL_r 0x10064B70.
     IAISettings* const settings = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings);
     if (settings->getMaxNBots() == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: MaxNBots must be set before adding behaviours";
         return;
+    }
     const int vehicle = settings->getVehicle(vehicleName);
     if (vehicle == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Vehicle '" << vehicleName << "' doesn't exist";
         return;
+    }
     const std::map<std::string, float*>::iterator modifiers = m_behaviourModifiers.find(modifiersName);
     if (modifiers == m_behaviourModifiers.end())
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Inhibitors '" << modifiersName << "' doesn't exist";
         return;
+    }
 
     std::string message;
     BotBehaviour* behaviour = 0;
@@ -486,7 +638,10 @@ void AIConsole::setVehicleBehaviour(std::string vehicleName, std::string behavio
                                                             patternName, mode, urgeCurveName,
                                                             modifiers->second, message);
         if (!behaviour)
+        {
+            BF2_DEBUG_MESSAGE(DebugTypeWarning) << message;
             return;
+        }
     }
     const int id = BotBehaviourManager::m_instance->getBehaviourId(behaviourName);
     static_cast<IAISettingsModifier*>(CommonSingletonServer::m_iaiSettingsModifier)
@@ -499,8 +654,14 @@ void AIConsole::setBasicBotWeights(std::string name)
 {
     float* const weights = m_behaviourModifiers[name];
     if (weights)
+    {
         static_cast<IAISettingsModifier*>(CommonSingletonServer::m_iaiSettingsModifier)
             ->setBasicBotWeights(weights);
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Personality '" << name << "' doesn't exist"; // AIDLL_r 0x100679B0
+    }
 }
 
 // ELF 0x3916E0: a new set of getNumberOfBehaviours() zero weights (the count is re-read every
@@ -508,7 +669,10 @@ void AIConsole::setBasicBotWeights(std::string name)
 void AIConsole::createBehaviourModifiers(std::string name)
 {
     if (m_behaviourModifiers.find(name) != m_behaviourModifiers.end())
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: behaviour modifier '" << name << "' already exists"; // AIDLL_r 0x100660A0
         return;
+    }
     IAISettings* const settings = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings);
     float* const weights = new float[settings->getNumberOfBehaviours()];
     for (int i = 0; i < settings->getNumberOfBehaviours(); ++i)
@@ -522,7 +686,13 @@ void AIConsole::setActiveBehaviourModifiers(std::string name)
 {
     const std::map<std::string, float*>::iterator it = m_behaviourModifiers.find(name);
     if (it != m_behaviourModifiers.end())
+    {
         m_activeBehaviourModifiers = it;
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: behaviour modifier '" << name << "' doesn't exists"; // AIDLL_r 0x10064EB0
+    }
 }
 
 // ELF 0x391920.
@@ -534,21 +704,42 @@ std::string AIConsole::getActiveBehaviourModifiers()
 // ELF 0x391990.
 float AIConsole::getBehaviourModifier(std::string name)
 {
+    // AIDLL_r 0x10063E70.
     if (m_activeBehaviourModifiers == m_behaviourModifiers.end())
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No active behaviour modifiers set";
         return 0.0f;
+    }
     const int id = BotBehaviourManager::m_instance->getBehaviourId(name);
+#if BF2_DEBUG_CHECKS
+    if (id == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << name << " is not the name of a behaviour";
+        return 0.0f;
+    }
+    return m_activeBehaviourModifiers->second[id];
+#else
+    // The 1.50 form, so the release build keeps its block order.
     return id == -1 ? 0.0f : m_activeBehaviourModifiers->second[id];
+#endif
 }
 
 // ELF 0x391A50: one weight of the active set, by behaviour name; an unknown name or no active
 // set does nothing.
 void AIConsole::setBehaviourModifier(std::string name, float value)
 {
+    // AIDLL_r 0x10063FD0.
     if (m_activeBehaviourModifiers == m_behaviourModifiers.end())
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No active behaviour modifiers set";
         return;
+    }
     const int id = BotBehaviourManager::m_instance->getBehaviourId(name);
     if (id == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: " << name << " is not the name of a behaviour";
         return;
+    }
     m_activeBehaviourModifiers->second[id] = value;
 }
 
@@ -556,7 +747,10 @@ void AIConsole::setBehaviourModifier(std::string name, float value)
 std::string AIConsole::listBehaviourModifiers()
 {
     if (m_activeBehaviourModifiers == m_behaviourModifiers.end())
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No active behaviour modifiers set"; // AIDLL_r 0x10064130
         return "";
+    }
     std::string result;
     char value[256];
     for (int i = 0; i < static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings)->getNumberOfBehaviours(); ++i)
@@ -573,12 +767,19 @@ std::string AIConsole::listBehaviourModifiers()
 // then the vehicle (IAISettings +0x54); IAISettingsModifier +0x1C.
 void AIConsole::addInterpreterEntry(std::string vehicleName, std::string entryName)
 {
+    // AIDLL_r 0x100691D0.
     BAPEntry* const entry = getBAPEntryFromName(entryName);
     if (!entry)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: BAPEntry '" << entryName << "' doesn't exist";
         return;
+    }
     const int vehicle = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings)->getVehicle(vehicleName);
     if (vehicle == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Vehicle '" << vehicleName << "' doesn't exist";
         return;
+    }
     static_cast<IAISettingsModifier*>(CommonSingletonServer::m_iaiSettingsModifier)
         ->addInterpreterEntry(vehicle, entry);
 }
@@ -586,12 +787,19 @@ void AIConsole::addInterpreterEntry(std::string vehicleName, std::string entryNa
 // ELF 0x391310: as above, IAISettingsModifier +0x20.
 void AIConsole::addInterpreterEntry(std::string vehicleName, std::string entryName, BotLodLevel lod)
 {
+    // AIDLL_r 0x100693D0.
     BAPEntry* const entry = getBAPEntryFromName(entryName);
     if (!entry)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: BAPEntry '" << entryName << "' doesn't exist";
         return;
+    }
     const int vehicle = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings)->getVehicle(vehicleName);
     if (vehicle == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Vehicle '" << vehicleName << "' doesn't exist";
         return;
+    }
     static_cast<IAISettingsModifier*>(CommonSingletonServer::m_iaiSettingsModifier)
         ->addInterpreterEntry(vehicle, lod, entry);
 }
@@ -599,12 +807,19 @@ void AIConsole::addInterpreterEntry(std::string vehicleName, std::string entryNa
 // ELF 0x3913D0: as above, IAISettingsModifier +0x24.
 void AIConsole::removeInterpreterEntry(std::string vehicleName, std::string entryName, BotLodLevel lod)
 {
+    // AIDLL_r 0x100695D0.
     BAPEntry* const entry = getBAPEntryFromName(entryName);
     if (!entry)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: BAPEntry '" << entryName << "' doesn't exist";
         return;
+    }
     const int vehicle = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings)->getVehicle(vehicleName);
     if (vehicle == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Vehicle '" << vehicleName << "' doesn't exist";
         return;
+    }
     static_cast<IAISettingsModifier*>(CommonSingletonServer::m_iaiSettingsModifier)
         ->removeInterpreterEntry(vehicle, lod, entry);
 }
@@ -614,7 +829,10 @@ void AIConsole::activateDefaultInterpreter(std::string vehicleName, BAPStatement
 {
     const int vehicle = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings)->getVehicle(vehicleName);
     if (vehicle == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Vehicle '" << vehicleName << "' doesn't exist"; // AIDLL_r 0x10062BC0
         return;
+    }
     static_cast<IAISettingsModifier*>(CommonSingletonServer::m_iaiSettingsModifier)
         ->activateDefaultInterpreter(vehicle, type, lod);
 }
@@ -623,26 +841,46 @@ void AIConsole::activateDefaultInterpreter(std::string vehicleName, BAPStatement
 // addStrategy); an absent AI main, SAI or strategy does nothing.
 void AIConsole::addSAIStrategy(int side, std::string name)
 {
+    // AIDLL_r 0x10062CF0.
     if (!getActiveAIMain())
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No active AI Main";
         return;
+    }
     SAI* const sai = getActiveAIMain()->getSAI(side);
     if (!sai)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No SAI available for side " << side;
         return;
+    }
     Strategy* const strategy = StrategyManager::getInstance()->getStrategy(name);
     if (strategy)
+    {
         sai->addStrategy(strategy);
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Strategy " << name << " doesn't exist";
+    }
 }
 
 // ELF 0x3967A0: a known pattern for a known vehicle (IAISettings +0x54 getVehicle) is added
 // through IAISettingsModifier +0x80.
 void AIConsole::addSensingAgentPattern(const std::string& vehicle, const std::string& patternName)
 {
+    // AIDLL_r 0x10068CD0. The first message has no space before its quote.
     ISensingAgentPattern* const pattern = getSensingAgentPatternFromName(patternName);
     if (!pattern)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: SensingPattern'" << patternName << "' doesn't exist";
         return;
+    }
     const int id = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings)->getVehicle(vehicle);
     if (id == -1)
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Vehicle '" << vehicle << "' doesn't exist";
         return;
+    }
     static_cast<IAISettingsModifier*>(CommonSingletonServer::m_iaiSettingsModifier)
         ->addSensingAgentPattern(id, pattern);
 }
@@ -657,8 +895,17 @@ void AIConsole::setSensingAgentPatternName(const std::string& name)
 // ELF 0x3968A0: IAISettingsModifier +0x7C with the named pattern (null when unknown).
 void AIConsole::setSensingAgentNullPattern(const std::string& name)
 {
+#if BF2_DEBUG_CHECKS
+    // AIDLL_r 0x10068EC0.
+    ISensingAgentPattern* const nullPattern = getSensingAgentPatternFromName(name);
+    BF2_ASSERT(nullPattern != 0) << "No sensing pattern named " << name;
+    static_cast<IAISettingsModifier*>(CommonSingletonServer::m_iaiSettingsModifier)
+        ->setSensingAgentNullPattern(nullPattern);
+#else
+    // The same call without the named local, so the release build keeps its 1.50 code.
     static_cast<IAISettingsModifier*>(CommonSingletonServer::m_iaiSettingsModifier)
         ->setSensingAgentNullPattern(getSensingAgentPatternFromName(name));
+#endif
 }
 
 // ELF 0x396930. Stops at the first absent bot id, rather than scanning the manager's count.
@@ -681,6 +928,7 @@ void AIConsole::sensingAgentDebug()
 void AIConsole::addAllowedUnit(const std::string& name)
 {
     const int vehicle = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings)->getVehicle(name);
+    BF2_ASSERT_AS(vehicle != -1, "vId != -1") << name << " is unknown."; // AIDLL_r 0x10063150
     AIStrategicObjectManager::getInstance()->getActiveArea()->addAllowedUnit(vehicle);
 }
 
@@ -688,6 +936,7 @@ void AIConsole::addAllowedUnit(const std::string& name)
 void AIConsole::addExpelledUnit(const std::string& name)
 {
     const int vehicle = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings)->getVehicle(name);
+    BF2_ASSERT_AS(vehicle != -1, "vId != -1") << name << " is unknown."; // AIDLL_r 0x10063200
     AIStrategicObjectManager::getInstance()->getActiveArea()->addExpelledUnit(vehicle);
 }
 
@@ -695,6 +944,7 @@ void AIConsole::addExpelledUnit(const std::string& name)
 void AIConsole::addLandingZoneUnit(const std::string& name)
 {
     const int vehicle = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings)->getVehicle(name);
+    BF2_ASSERT_AS(vehicle != -1, "vId != -1") << name << " is unknown."; // AIDLL_r 0x100632B0
     AIStrategicObjectManager::getInstance()->getActiveArea()->addToLandingZoneUsers(vehicle);
 }
 
@@ -705,7 +955,10 @@ void AIConsole::setVehicleMods(const std::string& vehicleName, const std::string
     const int vehicle = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings)->getVehicle(vehicleName);
     const std::map<std::string, float*>::iterator it = m_behaviourModifiers.find(modifiersName);
     if (it == m_behaviourModifiers.end())
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Vehicle '" << vehicleName << " " << modifiersName << "' doesn't exist"; // AIDLL_r 0x10064FB0
         return;
+    }
     static_cast<IAISettingsModifier*>(CommonSingletonServer::m_iaiSettingsModifier)
         ->setVehicleMods(vehicle, it->second);
 }
@@ -717,7 +970,10 @@ void AIConsole::setStandardPersonality(const std::string& name, int side)
 {
     const std::map<std::string, float*>::iterator it = m_behaviourModifiers.find(name);
     if (it == m_behaviourModifiers.end())
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: Personality '" << name << "' doesn't exist"; // AIDLL_r 0x100650B0
         return;
+    }
     static_cast<IAISettingsModifier*>(CommonSingletonServer::m_iaiSettingsModifier)
         ->setStandardPersonality(it->second, side);
 }
@@ -725,18 +981,41 @@ void AIConsole::setStandardPersonality(const std::string& name, int side)
 // ELF 0x392AE0. The SAI lookup is discarded; the result is always -1.
 float AIConsole::getFastThreshold()
 {
+    // AIDLL_r 0x1005FC10.
     if (getActiveAIMain())
-        getActiveAIMain()->getSAI(1);
+    {
+        if (!getActiveAIMain()->getSAI(1))
+        {
+            BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No SAI available for side " << 1;
+        }
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No active AI Main";
+    }
     return -1.0f;
 }
 
 // ELF 0x392A70. The argument is unused and neither SAI is modified.
 void AIConsole::setFastThreshold(float)
 {
+    // AIDLL_r 0x1005FAC0 looks up both sides before testing either.
     if (getActiveAIMain())
     {
-        getActiveAIMain()->getSAI(1);
-        getActiveAIMain()->getSAI(2);
+        const bool first = getActiveAIMain()->getSAI(1) != 0;
+        const bool second = getActiveAIMain()->getSAI(2) != 0;
+        if (!first)
+        {
+            BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No SAI available for side " << 1;
+        }
+        else if (!second)
+        {
+            BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No SAI available for side " << 2;
+        }
+    }
+    else
+    {
+        BF2_DEBUG_MESSAGE(DebugTypeWarning) << "Error: No active AI Main";
     }
 }
 

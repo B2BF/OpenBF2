@@ -8,7 +8,8 @@
 #include "IEventListener.h"
 #include <string>
 #include <vector>
-#if !DEDICATED
+// The interface is declared in every image: the dedicated AI reaches it through BFGame's menu
+// arm (bf2 0x83FED10), which no dedicated module can trigger. The implementation is client-only.
 namespace dice { namespace hfe {
 
 struct LocalProfile {
@@ -89,6 +90,7 @@ public:
     // [FRONTIER] PE+CC..+D4 remain absent; no additional opaque slot is filled.
 };
 
+#if !DEDICATED
 struct LocalProfileFixture;
 class LocalProfileManager final : public ILocalProfileManager, public IEventListener {
 public:
@@ -168,6 +170,6 @@ private:
     bool m_field54;
 };
 
-} }
 #endif
+} }
 #endif

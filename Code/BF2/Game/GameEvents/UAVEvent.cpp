@@ -67,9 +67,18 @@ bool UAVEvent::executeServer(int connectionId)
     if (!squadManager)
         return true;
 
+#if DEDICATED
+    // Server images: whole id against the connection's low byte (bf2_w32ded.exe 0x53D6FD cmp eax,ecx).
     if (squadManagerIface()->getCommander(m_team)                            // +0x70
             != static_cast<unsigned char>(connectionId))                     // byte-truncated
         return true;
+#else
+    // Client image: both low bytes (BF2.exe 0x54024D cmp al,cl); the AI commander's dispatch
+    // (connection -1) matches an empty commander slot (-1).
+    if (static_cast<unsigned char>(squadManagerIface()->getCommander(m_team))
+            != static_cast<unsigned char>(connectionId))
+        return true;
+#endif
 
     world::CommanderToolNotification notification;
     notification.position.x = m_positionX;

@@ -259,6 +259,7 @@ static bool insideControlPointRadius(const Vec3& controlPoint, const Vec3& posit
 // Timestamp and mission-2 assignment checks precede even the empty-member return.
 void SquadCoordinator::update(double time)
 {
+    BF2_PROFILE_SCOPE("SquadCoordinator_update");   // AIDLL_r 0x101BD6A0
     m_d124 = time;
     if (m_missionStatus == 2 && !IAIMain::m_instance->getSAI(m_side + 1)->isPlayerCommander())
     {
@@ -319,10 +320,13 @@ void SquadCoordinator::update(double time)
 
 // [INFERRED] Updates the squad position from its living anchor, otherwise its first
 // living member. Retains the old position when nobody is alive. Anchor/leader indices
-// must be valid; lookups are unchecked and position-validity results are ignored.
+// must be valid; lookups are unchecked and, in release images, position-validity results are
+// ignored.
 void SquadCoordinator::updateSquadPosition()
 {
     Vec3 position = {};
+    // AIDLL_r 0x101BBD80 asserts a leader before the slot lookup and a position after it.
+    BF2_ASSERT(m_squadLeaderIndex >= 0) << "No squad leader assigned";
     const int anchorIndex = m_formation->getSquadMemberIndexAtSlot(0);
     SquadMember* member = anchorIndex == -1 ? getSquadLeader() : m_squadMembers[anchorIndex];
     if (!member->getPlayer()->getIsAlive())
@@ -338,7 +342,10 @@ void SquadCoordinator::updateSquadPosition()
         }
     }
     if (member)
-        member->getPosition(position);
+    {
+        if (!member->getPosition(position))
+            BF2_ASSERT(false) << "Squad member should be alive here, so vehicle should exist!";
+    }
     else
         position = m_v108;
     m_v108 = position;
@@ -509,6 +516,10 @@ void SquadCoordinator::updateSquadManeuver()
     case 2:
         squadManeuverStaticFlank();
         break;
+    default:
+        // AIDLL_r 0x101BD2F0.
+        BF2_ASSERT(false) << "Unrecognized squad maneuver value: " << m_i148;
+        break;
     }
 }
 
@@ -638,6 +649,8 @@ void SquadCoordinator::squadManeuverAlternateFire()
         m_i152 = 0;
         break;
     default:
+        // AIDLL_r 0x101BCC70.
+        BF2_ASSERT(false) << "Unrecognized maneuver state: " << m_i152;
         break;
     }
     for (unsigned int i = start; i < end; ++i)
@@ -761,7 +774,13 @@ int SquadCoordinator::getStrategicStrength(StrategicStrengthType type)
             continue;
         Information* const info = informationManager->getInformation(vehicle->getInformation(m_side + 1));
         if (info && info->getUnit())
-            total = total + info->getUnit()->getStrategicStrengths()[type];
+        {
+            const float tempStrength = info->getUnit()->getStrategicStrengths()[type];
+            // AIDLL_r 0x101BAF70.
+            BF2_ASSERT((tempStrength >= 0.f) && (tempStrength < 100))
+                << "Strategic strength out of range: " << tempStrength << " Object: " << info->getName();
+            total = total + tempStrength;
+        }
     }
     return static_cast<int>(total + 0.5f);
 }
@@ -770,6 +789,9 @@ int SquadCoordinator::getStrategicStrength(StrategicStrengthType type)
 // (+28), for the member's vehicle number, when the member has mobile unit information.
 bool SquadCoordinator::getValidSaPos(SquadMember* member, Vec3& position)
 {
+    // AIDLL_r 0x101B8C20. The 2006 status name for 2 survives only in this text.
+    BF2_ASSERT_AS(m_missionStatus == 2, "m_missionStatus == MSOnMission")
+        << "Squad not on mission! Should not try to get valid SA pos";
     AIStrategicObject* const object =
         AIStrategicObjectManager::getInstance()->getClosestObject(m_v28, m_side + 1);
     bool valid = false;
@@ -792,6 +814,9 @@ bool SquadCoordinator::getValidSaPos(SquadMember* member, Vec3& position)
 // ELF 0x1A7D30 (320 bytes). As the overload above, but the order position of the given area.
 bool SquadCoordinator::getValidSaPos(SquadMember* member, AIStrategicArea* area, Vec3& position)
 {
+    // AIDLL_r 0x101B8D50.
+    BF2_ASSERT_AS(m_missionStatus == 2, "m_missionStatus == MSOnMission")
+        << "Squad not on mission! Should not try to get valid SA pos";
     bool valid = false;
     if (member && area)
     {
@@ -814,11 +839,16 @@ bool SquadCoordinator::getValidSaPos(SquadMember* member, AIStrategicArea* area,
 // equipment type)) must be valid for the vehicle (+0x30 isValidPosition(vehicle number,
 // equipment type, position, island, true)). A member whose vehicle information has no mobile
 // is tested with its soldier (IAIPlayer +0x4C) instead, and then the island must also be the
-// one of the soldier's last valid position. As in the image, neither information is null-checked.
+// one of the soldier's last valid position. As in the release image, neither information is
+// null-checked outside the debug-check asserts.
 bool SquadCoordinator::isValidPosition(SquadMember* member, const Vec3& position)
 {
-    Information* const info = informationManager->getInformation(
-        member->getPlayer()->getCurrentVehicle()->getInformation(m_side + 1));
+    // AIDLL_r 0x101B9160 asserts each lookup that the release image leaves unchecked.
+    IAIObject* const vehicle = member->getPlayer()->getCurrentVehicle();
+    BF2_ASSERT(vehicle != 0) << "Squad member should be alive here, so vehicle should exist!";
+    Information* const info = informationManager->getInformation(vehicle->getInformation(m_side + 1));
+    BF2_ASSERT_AS(info != 0 && info->getUnit() != 0, "(info != 0) && info->isUnit()")
+        << "Squad member should be alive here, so info should exist!";
     IPIMobile* mobile = info->getMobile();
     unsigned int polygon;
     unsigned int island;
@@ -833,7 +863,10 @@ bool SquadCoordinator::isValidPosition(SquadMember* member, const Vec3& position
     }
     Information* const soldier = informationManager->getInformation(
         member->getPlayer()->getSoldier()->getInformation(m_side + 1));
+    BF2_ASSERT_AS(soldier != 0 && soldier->getUnit() != 0, "(soldierInfo != 0) && soldierInfo->isUnit()")
+        << "Squad member has no info for soldier.";
     mobile = soldier->getMobile();
+    BF2_ASSERT(mobile != 0) << "Squad member not mobile. Should not consider valid positions!";
     const IPIMobile::ValidPos last = mobile->getLastValidPosition();
     const int equipment = soldier->getUnit()->getEquipmentType();
     if (!IAIPathfinding::instance->getPolygon(position, mobile->getVehicleNumber(), polygon, island, equipment))
@@ -875,6 +908,10 @@ void SquadCoordinator::requestRepair(const Vec3& position)
 // becomes 1 (requested) until the update time + 10 s (+132), and the request record is filled.
 void SquadCoordinator::requestMission(BotSquad::OrderType type, const Vec3& position, IAIObject* object, bool commander)
 {
+    // AIDLL_r 0x101BA6C0: testPos there is the origin.
+    BF2_ASSERT_AS(position.x * position.x + position.y * position.y + position.z * position.z > 0.001f,
+                  "testPos.getVectorTo(position).getMagnitudeSqr() > 0.001f")
+        << "Squad ordered to pos (0, 0, 0). Most likely something's wrong!";
     SquadMember* const leader = getSquadLeader();
     if (!commander)
     {
@@ -952,6 +989,11 @@ bool SquadCoordinator::getRandomValidPosition(SquadMember* member, Vec3& positio
 //     0x11 on the radio), and every member's path is invalidated.
 bool SquadCoordinator::acceptMission(SquadMember* member)
 {
+    // AIDLL_r 0x101BA880. Its request flag (+0x70) and mission target (+0x3C) are m_b92 and m_i44
+    // [INFERRED by role and layout].
+    BF2_ASSERT_AS(m_b92, "m_missionRequest.isCommanderOrder")
+        << "Order was not issued by Commander. Should not try to accept mission.";
+    BF2_ASSERT_AS(m_i44 == 0, "m_mission.target == 0") << "Going to target not implemented";
     const double now = static_cast<const IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getGameTime();
     bool accepted = false;
     m_strategicAreaAssignment = 0;
@@ -1003,6 +1045,9 @@ bool SquadCoordinator::acceptMission(SquadMember* member)
 
     if (!m_strategicAreaAssignment)
     {
+        BF2_ASSERT_AS(IAIMain::m_instance->getSAI(m_side + 1)->isPlayerCommander(),
+                      "IAIMain::getInstance()->getSAI(m_side + 1)->isPlayerCommander()")
+            << "AI Commander ordered squad to pos (" << m_v64 << "), apparently outside an SA.";
         Vec3 position = m_v64;
         if (getRandomValidPosition(member, position, 30.0f))
         {
@@ -1094,8 +1139,13 @@ bool SquadCoordinator::isPosOnWater(SquadMember* member, Vec3& position)
 // ELF 0x1A6B20: the accepted mission's goal (+28), only for a mission without a target object.
 bool SquadCoordinator::getSquadMissionTargetPos(Vec3& position)
 {
+    // AIDLL_r 0x101B8B00.
+    BF2_ASSERT_AS(m_missionStatus == 2, "m_missionStatus == MSOnMission") << "Squad has no mission!";
     if (m_i44)
+    {
+        BF2_ASSERT(false) << "GOING TO TARGET NOT IMPLEMENTED!";
         return false;
+    }
     position = m_v28;
     return true;
 }
@@ -1186,6 +1236,9 @@ void SquadCoordinator::getSquadPosition(Vec3& position)
 // used directly, including the absence of an empty-vector or negative-index guard.
 SquadMember* SquadCoordinator::getSquadLeader()
 {
+    // AIDLL_r 0x101BA1F0.
+    BF2_ASSERT(m_squadMembers.size() > 0) << "No squad members";
+    BF2_ASSERT(m_squadLeaderIndex >= 0) << "No squad leader assigned";
     return m_squadMembers[m_squadLeaderIndex];
 }
 
@@ -1283,6 +1336,10 @@ void SquadCoordinator::updateSquadLeader()
 // no bounds check. Same shape as `BotManager::getBot`, and the same reason to leave it alone.
 SquadMember* SquadCoordinator::getSquadMember(int index)
 {
+    // AIDLL_r 0x101BB130.
+    BF2_ASSERT_AS(static_cast<unsigned int>(index) < m_squadMembers.size(), "(uint)index < m_squadMembers.size()")
+        << "No such member! Index at " << index << " outside size of vector: "
+        << static_cast<unsigned int>(m_squadMembers.size());
     return m_squadMembers[index];
 }
 
@@ -1392,6 +1449,10 @@ void SquadCoordinator::removeSquadMemberFire(SquadMember* member)
 // leader is re-elected and the slots are reassigned.
 void SquadCoordinator::removeSquadMember(int index)
 {
+    // AIDLL_r 0x101BC1E0.
+    BF2_ASSERT_AS(static_cast<unsigned int>(index) < m_squadMembers.size(), "(uint)index < m_squadMembers.size()")
+        << "No such squad member! Index at " << index << " outside size of vector: "
+        << static_cast<unsigned int>(m_squadMembers.size());
     SquadMember* const member = m_squadMembers[index];
     removeSquadMemberFire(member);
     if (m_formation->isInFormation(member->getMemberIndex()))
@@ -1466,6 +1527,10 @@ void SquadCoordinator::removeAll()
 // bot's back-pointer cleared (Bot vtable +0x13C setSquadMember(0)).
 void SquadCoordinator::destroySquadMember(int index)
 {
+    // AIDLL_r 0x101BC340.
+    BF2_ASSERT_AS(static_cast<unsigned int>(index) < m_squadMembers.size(), "(uint)index < m_squadMembers.size()")
+        << "No such squad member! Index at " << index << " outside size of vector: "
+        << static_cast<unsigned int>(m_squadMembers.size());
     SquadMember* const member = m_squadMembers[index];
     removeSquadMemberFire(member);
     member->removeRequest();
@@ -1620,7 +1685,11 @@ float SquadCoordinator::requestResponseModifier(SquadMember* member, unsigned in
         case 1: kit = 5; break;
         case 2: kit = 4; break;
         case 4: kit = 3; break;
-        default: break;
+        default:
+            // AIDLL_r 0x101BB350 gives 3 and 5 their own empty case and asserts on the rest. Testing
+            // them here keeps the release switch's shape.
+            BF2_ASSERT_AS(action == 3 || action == 5, "false") << "Not allowed request: " << action;
+            break;
         }
         if (kit >= 0)
         {
@@ -1873,6 +1942,8 @@ void SquadCoordinator::shotsFired(int playerId, const Vec3& direction)
     previous.x = 0.0f;
     previous.y = 0.0f;
     SquadMember* const shooter = getSquadMember(playerId, index);
+    // AIDLL_r 0x101BC670.
+    BF2_ASSERT_AS(shooter != 0, "member != 0") << "Squad member does not exist in this squad!";
     if (!shooter->getPosition(position))
         return;
 
@@ -1919,6 +1990,8 @@ void SquadCoordinator::shotsFired(int playerId, const Vec3& direction)
     fire->m_i64 = target;
     fire->m_time = now + 10.0f;
     m_list12.push_back(fire);
+    BF2_ASSERT_AS(fire->m_member != 0, "squadMemberFire->squadMember != 0")
+        << "Squad Member should exist in this squad, but doesn't!";
     for (unsigned int i = 0; i < m_squadMembers.size(); ++i)
         m_squadMembers[i]->setHavePath(false);
     m_formation->updateMovementFlag(true);

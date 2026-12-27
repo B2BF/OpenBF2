@@ -2,6 +2,7 @@
 
 #include "../../Core/IBase.h"
 #include "../GameLogic/SquadManager/ISquadManager.h" // typed SquadManager dispatch
+#include "SquadEventTeam.h"
 
 namespace dice {
 namespace hfe {
@@ -32,10 +33,11 @@ void SetSquadLeaderEvent::executeClient()
 
 // Requests leadership for the sending connection, ignoring the packet's player ID.
 // Allows an absent leader or a leader matching either the full connection ID or its low byte.
-// Returns true even when the request is ignored or the squad manager is absent.
+// A team the sender is not on is ignored (see SquadEventTeam.h). Returns true even when the
+// request is ignored or the squad manager is absent.
 bool SetSquadLeaderEvent::executeServer(int connectionId)
 {
-    if (!squadManager)
+    if (!squadManager || !isSenderOnTeam(connectionId, m_team))
         return true;
 
     const int leader = static_cast<ISquadManager*>(squadManager)->getSquadLeader(

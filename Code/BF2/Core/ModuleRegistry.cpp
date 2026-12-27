@@ -17,7 +17,9 @@ std::list<ConsoleObject*>& gameConsoleObjects();            // Game/Main/GameCon
 std::list<ConsoleObject*>& openBf2ConsoleObjects();         // Game/Main/OpenBF2Console.cpp [CHOSEN, not recovered]
 #endif
 std::list<ConsoleObject*>& serverSettingsConsoleObjects();  // Game/GameServer/ServerSettingsConsole.cpp
+std::list<ConsoleObject*>& pythonHostConsoleObjects();      // Game/Python/PythonHostConsole.cpp
 std::list<ConsoleObject*>& mapListConsoleObjects();         // Game/MapListConsole.cpp
+std::list<ConsoleObject*>& reservedSlotsConsoleObjects();   // Game/GameServer/ReservedSlotsConsole.cpp
 std::list<ConsoleObject*>& gameLogicConsoleObjects();       // Game/GameLogic/GameLogicConsole.cpp
 std::list<ConsoleObject*>& combatAreaConsoleObjects();      // Game/GameLogic/CombatAreaConsole.cpp
 #if !DEDICATED
@@ -973,8 +975,13 @@ bool ModuleGame::init()
     // 0x8B1704C is the hudInformationLayer TU's list (map/sv/python/renderer/SquadManager
     // defaults); this tree's recovered sv bindings live in Game/GameServer/ServerSettingsConsole.cpp.
     consoleObjects()->registerConsoleObjects(serverSettingsConsoleObjects());
+    // pythonHost.sendCommand, which content scripts use to hand commands to Python.
+    consoleObjects()->registerConsoleObjects(pythonHostConsoleObjects());
     // Map-list bindings execute maplist.con commands.
     consoleObjects()->registerConsoleObjects(mapListConsoleObjects());
+    // reservedSlots.con is a list of reservedSlots.addNick lines; without these bindings the
+    // nick list stays empty and every non-admin join past maxPlayers - numReservedSlots is kicked.
+    consoleObjects()->registerConsoleObjects(reservedSlotsConsoleObjects());
     // the `GameLogic` object - and it is load-bearing, not cosmetic: `gameLogic.setKit` is
     // driven fourteen times per level from server/Init.con, and without this registration those
     // lines are a silent no-op (an unmatched console object is not an error) and the kit maps
@@ -1111,7 +1118,9 @@ bool ModuleGame::close()
     eventManager->unregisterEventHandler((EventCategory)10, this);
     consoleObjects()->unregisterConsoleObjects(listAt(0x8B1704C));
     consoleObjects()->unregisterConsoleObjects(serverSettingsConsoleObjects());
+    consoleObjects()->unregisterConsoleObjects(pythonHostConsoleObjects());
     consoleObjects()->unregisterConsoleObjects(mapListConsoleObjects());
+    consoleObjects()->unregisterConsoleObjects(reservedSlotsConsoleObjects());
     consoleObjects()->unregisterConsoleObjects(gameLogicConsoleObjects());
     consoleObjects()->unregisterConsoleObjects(combatAreaConsoleObjects());
 #if !DEDICATED

@@ -47,9 +47,18 @@ bool SupplyDropEvent::executeServer(int connectionId)
 
     const int team = static_cast<unsigned char>(m_team);              // byte of a 32-bit field
 
+#if DEDICATED
+    // Server images: whole id against the connection's low byte (bf2_w32ded.exe 0x53FA4E cmp eax,ecx).
     if (squadManagerIface()->getCommander(team)                       // +0x70
             != static_cast<unsigned char>(connectionId))              // byte-truncated
         return true;
+#else
+    // Client image: both low bytes (BF2.exe 0x5423BE cmp al,cl); the AI commander's dispatch
+    // (connection -1) matches an empty commander slot (-1).
+    if (static_cast<unsigned char>(squadManagerIface()->getCommander(team))
+            != static_cast<unsigned char>(connectionId))
+        return true;
+#endif
 
     world::supplyDropManager->requestSupplyDrop(static_cast<unsigned char>(team), m_position);
 

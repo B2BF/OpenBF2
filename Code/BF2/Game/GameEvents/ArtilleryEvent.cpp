@@ -114,10 +114,18 @@ bool ArtilleryEvent::executeServer(int connectionId)
     if (!squadManager)
         return true;
 
-    // THE truncation IS ON THE connection ID, NOT ON getCommander's result - see above.
+#if DEDICATED
+    // The server images widen only the connection id (bf2_w32ded.exe 0x53D958 cmp eax,ecx).
     if (squadManagerIface()->getCommander(m_team) !=
         static_cast<int>(static_cast<unsigned char>(connectionId)))
         return true;
+#else
+    // The client image compares both low bytes (BF2.exe 0x5404A8 cmp al,cl), so the AI
+    // commander's local dispatch (connection -1) matches an empty commander slot (-1).
+    if (static_cast<unsigned char>(squadManagerIface()->getCommander(m_team)) !=
+        static_cast<unsigned char>(connectionId))
+        return true;
+#endif
 
     if (!world::artilleryManager)
         return true;

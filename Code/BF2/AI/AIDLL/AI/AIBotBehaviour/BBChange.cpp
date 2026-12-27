@@ -46,6 +46,7 @@
 #include "../../../../Math/LocalBoundingBox.h"
 #include "../../../../Math/Mat4.h"
 #include "../../../../Math/Vec3.h"
+#include "../../../../Core/DebugChecks.h"
 
 #include <cmath>
 #include <list>
@@ -68,6 +69,17 @@ public:
     // Neither of the two; flag 0x8000 set, 0x200000 and 0x80 clear.
     virtual bool includeInformation(Information* information) const
     {
+#if BF2_DEBUG_CHECKS
+        // AIDLL_r keeps one exit and traces every answer. [INFERRED] Its name accessor reads the
+        // owner's slot +0x54, which is getObjectTypeName (+0x58) in the 1.50 layout.
+        bool include = false;
+        if (information != m_vehicle && information != m_other && information->isOfType(ITMobile)
+            && !information->isOfType(ITSoldier) && !information->isOfType(ITNaval))
+            include = true;
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << information->getObjectTypeName() << " "
+                                          << static_cast<unsigned int>(include);
+        return include;
+#else
         if (information == m_vehicle || information == m_other)
             return false;
         if (!information->isOfType(ITMobile))
@@ -77,6 +89,7 @@ public:
         if (information->isOfType(ITNaval))
             return false;
         return true;
+#endif
     }
 
 private:
@@ -141,7 +154,14 @@ float BBChange::calculateUrgency(Bot* bot, bool evaluate, float scale)
     float moveShare = 0.0f;   // -0x1B8
     int side = bot->getSide();                     // -0x1A4 (passed by reference to isMannedByEnemy)
     const unsigned int botId = bot->getBotId();    // -0x1BC
+#if BF2_DEBUG_CHECKS
+    SquadMember* const member = bot->getSquadMember();
+    BF2_ASSERT(member != 0) << "Squad member is NULL!";
+    BF2_ASSERT(member->getPlayer()->getIsAlive())
+        << "Squad member not alive. Should not run BBChange::CalculateUrgency";
+#else
     bot->getSquadMember();                         // ELF 0x2007DC: result unused
+#endif
     const float fire = bot->getFireInclination();
     const float move = bot->getMoveInclination();
     if (move > 0.0f)
@@ -174,6 +194,9 @@ float BBChange::calculateUrgency(Bot* bot, bool evaluate, float scale)
 
     if (!evaluate)
     {
+#if BF2_DEBUG_CHECKS
+        BF2_PROFILE_SCOPE("BBChange_Calculate_NOT");
+#endif
         // ---- ELF 0x200889: only re-check the bot's current choice.
         const unsigned int equipment = bot->getCurrentEquipment();
         const unsigned int soldier = bot->getPlayer()->getSoldier()->getInformation(side);
@@ -182,14 +205,32 @@ float BBChange::calculateUrgency(Bot* bot, bool evaluate, float scale)
         if (!onFoot && isBailAllowed(bot))
         {
             Information* equipmentInfo = informationManager->getInformation(equipment);   // -0x1D4
+#if BF2_DEBUG_CHECKS
+            BF2_ASSERT_AS(equipmentInfo != 0, "ownEquipment != 0") << "Own equipment is NULL 1!";
+#endif
             float current = calculateVehicleUrgency(bot, equipmentInfo, enemyStrengths, enemyTypes, false,
                                                              equipmentInfo, fireShare, moveShare, side) * 2.5f;
+#if BF2_DEBUG_CHECKS
+            if (!equipmentInfo->isPrimary())
+            {
+                Information* const primaryEquipment =
+                    informationManager->getInformation(equipmentInfo->getPrimaryObject(side));
+                BF2_ASSERT(primaryEquipment != 0) << "Primary equipment is NULL!";
+                current *= modifyForDriver(primaryEquipment, false);
+            }
+            Information* const soldierEquipment = informationManager->getInformation(soldier);
+            BF2_ASSERT(soldierEquipment != 0) << "Soldier equipment is NULL!";
+            const float getOut = calculateVehicleUrgency(bot, soldierEquipment,
+                                                                  enemyStrengths, enemyTypes, false, equipmentInfo,
+                                                                  fireShare, moveShare, side) * 0.2f;
+#else
             if (!equipmentInfo->isPrimary())
                 current *= modifyForDriver(
                     informationManager->getInformation(equipmentInfo->getPrimaryObject(side)), false);
             const float getOut = calculateVehicleUrgency(bot, informationManager->getInformation(soldier),
                                                                   enemyStrengths, enemyTypes, false, equipmentInfo,
                                                                   fireShare, moveShare, side) * 0.2f;
+#endif
             if (current > getOut)
             {
                 // ELF 0x200A27: keep the current target while it is free and the pattern runs.
@@ -200,6 +241,10 @@ float BBChange::calculateUrgency(Bot* bot, bool evaluate, float scale)
                     {
                         if (pattern->isInitiated(bot))
                         {
+#if BF2_DEBUG_CHECKS
+                            BF2_DEBUG_MESSAGE(DebugTypeDebug) << "No calculation is done - Keep old target: "
+                                                              << target->getObjectTypeName();
+#endif
                             m_targetChanged[botId] = false;
                             m_urgency[botId] = checkBookings(bot);
                             return m_urgency[botId];
@@ -207,6 +252,16 @@ float BBChange::calculateUrgency(Bot* bot, bool evaluate, float scale)
                     }
                     m_targetChanged[botId] = true;   // ELF 0x200A80: overwritten at once below (retail)
                 }
+#if BF2_DEBUG_CHECKS
+                // AIDLL_r traces this drop after unInit and the shared one below before it, so the
+                // two tails stay apart; the release images merge them.
+                m_targetChanged[botId] = pattern->isInitiated(bot);
+                targets[botId] = 0xFFFFFFFFu;
+                pattern->unInit(bot);
+                BF2_DEBUG_MESSAGE(DebugTypeDebug) << "No Old Target Found";
+                m_urgency[botId] = 0.0f;
+                return 0.0f;
+#endif
             }
             else
             {
@@ -214,6 +269,11 @@ float BBChange::calculateUrgency(Bot* bot, bool evaluate, float scale)
                 m_targetChanged[botId] = targets[botId] != soldier;
                 targets[botId] = soldier;
                 static_cast<BBPChange*>(m_pattern)->init(soldier, false, false, bot);
+#if BF2_DEBUG_CHECKS
+                BF2_DEBUG_MESSAGE(DebugTypeDebug) << "No calculation is done - Bail out: "
+                                                  << equipmentInfo->getObjectTypeName() << " - "
+                                                  << soldierEquipment->getObjectTypeName();
+#endif
                 const float ratio = current != 0.0f ? getOut * 0.5f / current : getOut * 0.5f;
                 m_urgency[botId] = DecleiningSlopeCurve::calculate(ratio) * (scale * 4.0f);
                 m_urgency[botId] = checkBookings(bot);
@@ -228,10 +288,17 @@ float BBChange::calculateUrgency(Bot* bot, bool evaluate, float scale)
             {
                 if (target->getUnit() && !target->getUnit()->isOccupied() && pattern->isInitiated(bot))
                 {
+#if BF2_DEBUG_CHECKS
+                    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "No calculation is done - Keep old target: "
+                                                      << target->getObjectTypeName();
+#endif
                     m_targetChanged[botId] = false;
                     m_urgency[botId] = checkBookings(bot);
                     // ELF 0x200D88: no null test of the equipment information (retail).
                     Information* equipmentInfo = informationManager->getInformation(equipment);
+#if BF2_DEBUG_CHECKS
+                    BF2_ASSERT_AS(equipmentInfo != 0, "ownEquipment != 0") << "Own equipment is NULL 2!";
+#endif
                     if (equipmentInfo->isOfType(ITSoldier))
                     {
                         const std::list<AIRadioMessageInfo>& calls =
@@ -247,6 +314,9 @@ float BBChange::calculateUrgency(Bot* bot, bool evaluate, float scale)
         }
 
         // ELF 0x200A93: drop the choice.
+#if BF2_DEBUG_CHECKS
+        BF2_DEBUG_MESSAGE(DebugTypeDebug) << "No Old Target Found";
+#endif
         m_targetChanged[botId] = pattern->isInitiated(bot);
         targets[botId] = 0xFFFFFFFFu;
         pattern->unInit(bot);
@@ -255,6 +325,9 @@ float BBChange::calculateUrgency(Bot* bot, bool evaluate, float scale)
     }
 
     // ---- ELF 0x200E68: full evaluation.
+#if BF2_DEBUG_CHECKS
+    BF2_PROFILE_SCOPE("BBChange_Calculate");
+#endif
     float currentUrgency = 0.0f;   // -0x1EC: the current vehicle/seat's own urgency
     int seatIterator = 0;          // -0x19C, shared by every secondary-object walk below
     Vec3 entryPos;                 // -0x148
@@ -268,6 +341,9 @@ float BBChange::calculateUrgency(Bot* bot, bool evaluate, float scale)
 
     const unsigned int equipment = bot->getCurrentEquipment();   // -0x1D8
     Information* equipmentInfo = informationManager->getInformation(equipment);   // -0x208, no null test
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(equipmentInfo != 0, "ownEquipment != 0") << "Own equipment is NULL 3!";
+#endif
     Vec3& pos = equipmentInfo->getPosition();   // -0x20C
     IAITerrain* const terrain = static_cast<IAITerrain*>(CommonSingletonServer::m_iaiTerrain);   // -0x210
     const bool isAir = equipmentInfo->isOfType(ITSoldier);   // -0x1FB
@@ -295,7 +371,13 @@ float BBChange::calculateUrgency(Bot* bot, bool evaluate, float scale)
     // ELF 0x200FB2: the current vehicle's primary object and its seats.
     const unsigned int primary = equipmentInfo->getPrimaryObject(side);
     Information* primaryInfo = informationManager->getInformation(primary);   // -0x218
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(primaryInfo != 0, "primaryEquipment != 0") << "Primary equipment is NULL 2!";
+#endif
     Information* primaryInfoAgain = informationManager->getInformation(equipmentInfo->getPrimaryObject(side));   // -0x21C
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(primaryInfoAgain != 0, "ownPrimaryEquipment != 0") << "Own primary equipment is NULL!";
+#endif
     unsigned int bestHandle = primary;   // -0x1DC
     float candidate;                     // -0x1E4
     int vehicleNumber;                   // -0x200
@@ -394,6 +476,10 @@ float BBChange::calculateUrgency(Bot* bot, bool evaluate, float scale)
     if (soldier != equipment)
     {
         Information* soldierInfo = informationManager->getInformation(soldier);   // -0x22C
+#if BF2_DEBUG_CHECKS
+        // AIDLL_r's text names the primary equipment here.
+        BF2_ASSERT_AS(soldierInfo != 0, "primaryEquipment != 0") << "Primary equipment is NULL 3!";
+#endif
         candidate = calculateVehicleUrgency(bot, soldierInfo, enemyStrengths, enemyTypes, false,
                                                      equipmentInfo, fireShare, moveShare, side) * 0.2f;
         if (!requests.empty() && requestValid && !equipmentInfo->isOfType(ITSoldier))
@@ -662,6 +748,11 @@ float BBChange::calculateUrgency(Bot* bot, bool evaluate, float scale)
     const double now = static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getGameTime();
     const float ratio = currentUrgency != 0.0f ? best * 0.5f / currentUrgency : best * 0.5f;
     m_urgency[botId] = DecleiningSlopeCurve::calculate(ratio) * (unitFactor * scale * 4.0f) * orderModifier;
+#if BF2_DEBUG_CHECKS
+    BF2_ASSERT_AS(now < 2.0 || now >= equipmentInfo->getUnit()->getLastPlayerPossesionTime(),
+                  "time < 2.0 || time >= ownEquipment->getUnit()->getLastPlayerPossesionTime()")
+        << "Timer hasn't been reset properly";
+#endif
     const double sincePossessed = now - equipmentInfo->getUnit()->getLastPlayerPossesionTime();   // fstpl
     if (15.0f > sincePossessed)
         m_urgency[botId] *= 6.0f;
@@ -725,8 +816,16 @@ float BBChange::modifyForDriver(Information* vehicle, bool current)
         return 1.0f;
     IPIUnit* unit = vehicle->getUnit();
     // ELF 0x202E54: the time is taken before the unit's null test (retail order).
+#if BF2_DEBUG_CHECKS
+    const double now = static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getGameTime();
+    BF2_ASSERT_AS(now < 2.0 || now >= vehicle->getUnit()->getLastPlayerPossesionTime(),
+                  "time < 2.0 || time >= primaryEquipment->getUnit()->getLastPlayerPossesionTime()")
+        << "Timer hasn't been reset properly";
+    const double sincePossessed = now - vehicle->getUnit()->getLastPlayerPossesionTime();
+#else
     const double sincePossessed = static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getGameTime()
                                   - vehicle->getUnit()->getLastPlayerPossesionTime();
+#endif
     if (!unit)
         return 1.0f;
     if (!current && unit->isOccupied())
@@ -753,7 +852,14 @@ bool BBChange::runwayClear(Information* aircraft, Information* other, int side) 
     const float sizeX = box->getSize().x;
     const float sizeZ = box->getSize().z;
     const float sizeY = box->getSize().y;
+#if BF2_DEBUG_CHECKS
+    // AIDLL_r's text has no opening parenthesis.
+    const Vec3& equipmentPos = aircraft->getPosition();
+    BF2_DEBUG_MESSAGE(DebugTypeDebug) << "EquipmentPos = " << equipmentPos.x << ", " << equipmentPos.y << ", "
+                                      << equipmentPos.z << ") AircraftLength:" << sizeZ;
+#else
     aircraft->getPosition();   // ELF 0x202F6F: slot +0x30, result unused
+#endif
 
     // ELF 0x202F7D: the matrix is zeroed (16 x 0.0f) before the copy, then row 2's y is cleared and the
     // rows are re-orthonormalised: row 1 receives the third axis, rows 2 and 0 are rewritten.
