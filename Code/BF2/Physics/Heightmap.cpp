@@ -1282,15 +1282,17 @@ void Heightmap::getSize(int& x, int& z) const { x = m_sizeX; z = m_sizeZ; }
 void Heightmap::setPos(int x, int z) { m_posX = x; m_posZ = z; }
 void Heightmap::getPos(int& x, int& z) const { x = m_posX; z = m_posZ; }
 
-// (pos - half) * scale / (pos + half) * scale, per axis - raw-read shape.
+// World-space tile edges, pos -/+ half * scale per axis. The position is already in world units
+// (addHeightmap), so only the half size is scaled; HeightmapCluster's tile walk relies on these
+// edges to advance between tiles.
 float Heightmap::getLowBoundaryX() const
-{ return (static_cast<float>(m_posX) - static_cast<float>(m_halfSizeX)) * m_scale.x; }
+{ return static_cast<float>(m_posX) - static_cast<float>(m_halfSizeX) * m_scale.x; }
 float Heightmap::getHighBoundaryX() const
-{ return (static_cast<float>(m_posX) + static_cast<float>(m_halfSizeX)) * m_scale.x; }
+{ return static_cast<float>(m_posX) + static_cast<float>(m_halfSizeX) * m_scale.x; }
 float Heightmap::getLowBoundaryZ() const
-{ return (static_cast<float>(m_posZ) - static_cast<float>(m_halfSizeZ)) * m_scale.z; }
+{ return static_cast<float>(m_posZ) - static_cast<float>(m_halfSizeZ) * m_scale.z; }
 float Heightmap::getHighBoundaryZ() const
-{ return (static_cast<float>(m_posZ) + static_cast<float>(m_halfSizeZ)) * m_scale.z; }
+{ return static_cast<float>(m_posZ) + static_cast<float>(m_halfSizeZ) * m_scale.z; }
 
 void Heightmap::setBitResolution(int bits) { m_bitResolution = bits; }
 int  Heightmap::getBitResolution() const   { return m_bitResolution; }
