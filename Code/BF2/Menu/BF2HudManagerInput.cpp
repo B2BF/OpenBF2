@@ -56,9 +56,10 @@ void moveInputPointer(float* position, float x, float y, int sensitivity,
 
 void clampInputCoordinate(float& value, float origin, float extent)
 {
+    float* const valuePtr = &value;
     // Keep the unrounded upper-bound sum and the shipped unordered comparisons.
     __asm {
-        mov edx, value
+        mov edx, valuePtr
         fld dword ptr [edx]
         fcomp origin
         fnstsw ax

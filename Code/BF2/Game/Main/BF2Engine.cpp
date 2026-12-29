@@ -1690,7 +1690,7 @@ bool BF2Engine::mainLoop()
         // First frame: log the profile in from the settings, raise the main menu, draw it once.
         std::string name     = settings->stringGet("GSPlayerName", std::string());       // vptr+0x40
         std::string password = settings->stringGet("GSPlayerPassword", std::string());
-        if (name != "" && password != "")
+        if (name != "")
         {
             if (IBase* lpm = classManager->getSingleton("LocalProfileManager"))
                 static_cast<ILocalProfileManager*>(lpm)->quickLogin(name, password); // PE+0xC0

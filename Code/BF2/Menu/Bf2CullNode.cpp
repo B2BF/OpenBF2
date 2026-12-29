@@ -44,6 +44,11 @@ char* cloneCullNodeName(const char* name)
 // Names are [INFERRED]. Typed float storage avoids any cross-build field offset.
 void decreaseCullFade(float& current, float delta, float duration)
 {
+#ifdef __clang__
+    current -= delta / duration;
+    if (current < 0.0f)
+        current = 0.0f;
+#else
     const float zero = 0.0f;
     __asm {
         mov ecx, current
@@ -58,9 +63,15 @@ void decreaseCullFade(float& current, float delta, float duration)
         mov dword ptr [ecx], 0
     decreased:
     }
+#endif
 }
 void increaseCullFade(float& current, float delta, float duration)
 {
+#ifdef __clang__
+    current += delta / duration;
+    if (current > 1.0f)
+        current = 1.0f;
+#else
     const float one = 1.0f;
     __asm {
         mov ecx, current
@@ -75,6 +86,7 @@ void increaseCullFade(float& current, float delta, float duration)
         mov dword ptr [ecx], 3F800000h
     increased:
     }
+#endif
 }
 }
 

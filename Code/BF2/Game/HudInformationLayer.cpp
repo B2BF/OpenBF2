@@ -1198,6 +1198,10 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     registerFloat("FriendlyTicketBleed", &m_state.FriendlyTicketBleed);
     registerFloat("EnemyTicketBleed", &m_state.EnemyTicketBleed);
     registerBool("ServerInfoSelected", &m_state.weaponFlags[30]);
+    static int s_hudOffsetLeft = 0;
+    static int s_hudOffsetRight = 0;
+    registerInt("HudOffsetLeft", &s_hudOffsetLeft);
+    registerInt("HudOffsetRight", &s_hudOffsetRight);
     m_blinkers = new hud::HudBlinkManager;
     hud::HudFloatBlinker* friendly = new hud::HudFloatBlinker(&m_state.field88,
         &m_state.FriendlyTicketBleed, true, 1.0f, true);
@@ -1256,7 +1260,19 @@ bool* HudInformationLayer::getBoolById(int id)
 bool* HudInformationLayer::getBoolByName(const std::string& name)
 {
     const auto it = m_names.find(name);
-    return it == m_names.end() ? 0 : getBoolById(it->second);
+    const bool def = (name.find("CrosshairShow") != std::string::npos
+                      || name.find("MinimapShow") != std::string::npos);
+    if (it != m_names.end())
+    {
+        if (bool* existing = getBoolById(it->second))
+            return existing;
+        bool* slot = new bool(def);
+        m_bools.values[it->second] = slot;
+        return slot;
+    }
+    bool* slot = new bool(def);
+    registerBool(name, slot);
+    return slot;
 }
 
 int HudInformationLayer::registerInt(const std::string& name, int* value)
@@ -1266,7 +1282,17 @@ int* HudInformationLayer::getIntById(int id)
 int* HudInformationLayer::getIntByName(const std::string& name)
 {
     const auto it = m_names.find(name);
-    return it == m_names.end() ? 0 : getIntById(it->second);
+    if (it != m_names.end())
+    {
+        if (int* existing = getIntById(it->second))
+            return existing;
+        int* slot = new int(0);
+        m_ints.values[it->second] = slot;
+        return slot;
+    }
+    int* slot = new int(0);
+    registerInt(name, slot);
+    return slot;
 }
 
 int HudInformationLayer::registerFloat(const std::string& name, float* value)
@@ -1276,7 +1302,18 @@ float* HudInformationLayer::getFloatById(int id)
 float* HudInformationLayer::getFloatByName(const std::string& name)
 {
     const auto it = m_names.find(name);
-    return it == m_names.end() ? 0 : getFloatById(it->second);
+    const float def = (name.find("Alpha") != std::string::npos) ? 1.0f : 0.0f;
+    if (it != m_names.end())
+    {
+        if (float* existing = getFloatById(it->second))
+            return existing;
+        float* slot = new float(def);
+        m_floats.values[it->second] = slot;
+        return slot;
+    }
+    float* slot = new float(def);
+    registerFloat(name, slot);
+    return slot;
 }
 
 int HudInformationLayer::registerString(const std::string& name, const char** value)
@@ -1286,7 +1323,17 @@ const char** HudInformationLayer::getStringById(int id)
 const char** HudInformationLayer::getStringByName(const std::string& name)
 {
     const auto it = m_names.find(name);
-    return it == m_names.end() ? 0 : getStringById(it->second);
+    if (it != m_names.end())
+    {
+        if (const char** existing = getStringById(it->second))
+            return existing;
+        const char** slot = new const char*("");
+        m_strings.values[it->second] = slot;
+        return slot;
+    }
+    const char** slot = new const char*("");
+    registerString(name, slot);
+    return slot;
 }
 
 int HudInformationLayer::registerWideString(const std::string& name, const wchar_t** value)
@@ -1296,7 +1343,17 @@ const wchar_t** HudInformationLayer::getWideStringById(int id)
 const wchar_t** HudInformationLayer::getWideStringByName(const std::string& name)
 {
     const auto it = m_names.find(name);
-    return it == m_names.end() ? 0 : getWideStringById(it->second);
+    if (it != m_names.end())
+    {
+        if (const wchar_t** existing = getWideStringById(it->second))
+            return existing;
+        const wchar_t** slot = new const wchar_t*(L"");
+        m_wideStrings.values[it->second] = slot;
+        return slot;
+    }
+    const wchar_t** slot = new const wchar_t*(L"");
+    registerWideString(name, slot);
+    return slot;
 }
 
 void HudInformationLayer::handleEvent(EventCategory category, unsigned int id, EventNode* node, void* data)
