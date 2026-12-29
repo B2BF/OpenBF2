@@ -13,6 +13,7 @@
 #include "Bf2Style.h"
 #include "Bf2TextNode.h"
 #include "HudColors.h"
+#include "Fh2UtilsConsole.h"
 #include "HudCommander.h"
 #include "HudSquad.h"
 #include "HudKitSelection.h"   // pickSpawnGroup hands the id to it
@@ -1941,6 +1942,8 @@ void Bf2MenuMapNode::drawCombatAreaTexture(int texture, const Rect* adjusted,
 void Bf2MenuMapNode::drawMapBorder(const Rect* adjusted, const Rect* bounds,
                                    System* system, RenderContext* context)
 {
+    if (hfe::hud::fh2UtilsGetDisableMinimapFrame())
+        return;
     if ((!m_field68d && !m_field68c && !m_expandedMap)
             || m_field694 < m_field67c
             || hfe::hudManager->isCommanderShown())

@@ -161,6 +161,42 @@ public:
     // no getType() override - it answers 4, the same as its base.
 };
 
+// FH2 custom trigger extensions (attested in fh2utils_w32ded.dll and weapon .inc files).
+class SwitchOnceMessageTrigger : public MessageTrigger
+{
+public:
+    virtual std::string getTypeName() const;
+    virtual bool update(AnimationSystem& system);
+};
+
+class HighPriorityTrigger : public Trigger
+{
+public:
+    virtual std::string getTypeName() const;
+    virtual void applyAnimations(AnimationSystem& system);
+};
+
+class ConditionalTrigger : public Trigger
+{
+public:
+    virtual std::string getTypeName() const;
+    virtual bool update(AnimationSystem& system);
+};
+
+class SwitchBundlesTrigger : public Trigger
+{
+public:
+    virtual std::string getTypeName() const;
+    virtual bool update(AnimationSystem& system);
+};
+
+class StopBundlesTrigger : public Trigger
+{
+public:
+    virtual std::string getTypeName() const;
+    virtual bool update(AnimationSystem& system);
+};
+
 
 // MovementTrigger - 48 bytes, and the only subclass that extends the vtable (nine more slots).
 // Its activate() is what chains the console cursor: selecting a movement trigger makes its value

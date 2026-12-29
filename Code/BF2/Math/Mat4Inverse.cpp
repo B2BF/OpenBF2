@@ -46,8 +46,9 @@ void cofactor(float& output, double a0, double b0, double a1, double b1,
               double a5, double b5)
 {
 #if defined(_MSC_VER) && defined(_M_IX86)
+    float* const outPtr = &output;
     __asm {
-        mov edx, output
+        mov edx, outPtr
         fld a0
         fmul b0
         fld a1

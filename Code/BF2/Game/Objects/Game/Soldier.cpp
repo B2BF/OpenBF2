@@ -24,6 +24,9 @@
 #include "../../Python/PythonHost.h"       // buildArgs + handleEvent(PlayerChangeWeapon)
 #include "../../Python/PyRef.h"
 #include "../../Utility/Vars.h"            // the tuning farm - the _0ii_172 var registrations
+#if !DEDICATED
+#include "../../Menu/Fh2UtilsConsole.h"
+#endif
 #include "../../../Sound/SoldierSound.h"   // the ctor makes one
 #include "../../../Sound/NullSound.h"
 #include "../../../Animation/BoneAnimation/Skeleton.h"   // initAnimation makes two
@@ -510,6 +513,8 @@ Soldier::Soldier(const SoldierTemplate* objectTemplate)
     , m_byte399(false)
     , m_fireDelayAfterJump(0.0f)
     , m_float3B4(0.0f)
+    , m_leanAngle(0.0f)
+    , m_leanSmoothed(0.0f)
 {
     m_activeWeapons[0] = 0;
     m_activeWeapons[1] = 0;
@@ -3480,7 +3485,23 @@ void Soldier::updateSoldierPose(bool prone, bool crouch)
             m_float3B4      = g_poseUpTimerC;
         }
         if (pose == 0 && m_requestedPose == 2)               // going down: one timer
+        {
             m_poseTimers[2] = g_poseDownTimer;
+#if !DEDICATED
+            if (IObject* const w = getActiveWeapon(0))
+            {
+                if (w->getTemplate())
+                {
+                    float proneDelay = -1.0f;
+                    if (hud::fh2UtilsGetFireDelayAfterProne(w->getTemplate()->getName(), proneDelay)
+                        && proneDelay > 0.0f)
+                    {
+                        m_float3B4 = proneDelay;
+                    }
+                }
+            }
+#endif
+        }
 
         m_poseInputLatch |= 2;                               // latch the press
         return;
@@ -3707,7 +3728,23 @@ void Soldier::updateCameraTransformation()
     Mat4 pitchM = Mat4::getIdentity();  setRotateXDeg(pitchM, pitch);
     Mat4 yawM   = Mat4::getIdentity();  setRotateYDeg(yawM,   yaw);
     Mat4 out    = Mat4::getIdentity();
+#if !DEDICATED
+    const hud::Fh2LeanConfig& lean = hud::fh2UtilsGetLeanConfig();
+    if (std::fabs(m_leanSmoothed) > 0.001f)
+    {
+        Mat4 rollM = Mat4::getIdentity();
+        setRotateZDeg(rollM, m_leanSmoothed * lean.cameraRotationAmount);
+        Mat4 rp = Mat4::getIdentity();
+        rp.rotMult(rollM, pitchM);
+        out.rotMult(rp, yawM);
+    }
+    else
+    {
+        out.rotMult(pitchM, yawM);                           // rotation only - see the note above
+    }
+#else
     out.rotMult(pitchM, yawM);                               // rotation only - see the note above
+#endif
 
     const float follow = (pose == 1) ? g_cameraFollowCrouch
                        : (pose == 2) ? g_cameraFollowProne
@@ -3715,7 +3752,15 @@ void Soldier::updateCameraTransformation()
 
     // THE tree already HAD this accessor, and it carries dice's own guard: getPoseCameraPosition
     // aborts on pose > 3. Using it rather than indexing the template directly keeps that guard.
-    const Vec3& target = getPoseCameraPosition(pose);      // SoldierTemplate +424 + 12 * pose
+    Vec3 target = getPoseCameraPosition(pose);             // SoldierTemplate +424 + 12 * pose
+#if !DEDICATED
+    if (std::fabs(m_leanSmoothed) > 0.001f)
+    {
+        const float leanRad = m_leanSmoothed * 0.0174532925f;
+        target.x += std::sin(leanRad) * lean.torsoPivotYOffset;
+        target.y += (std::cos(leanRad) - 1.0f) * lean.torsoPivotYOffset;
+    }
+#endif
 
     // ease the camera towards this pose's eye position
     out.m[12] = here.x + (target.x - here.x) * follow;
@@ -3927,6 +3972,23 @@ void Soldier::handlePlayerInput(IPlayer* player, const io::PlayerInput& input,
 
     if (m_facingDegrees < vehicleYawMin)      m_facingDegrees = vehicleYawMin;
     else if (m_facingDegrees > vehicleYawMax) m_facingDegrees = vehicleYawMax;
+
+#if !DEDICATED
+    {
+        const hud::Fh2LeanConfig& lean = hud::fh2UtilsGetLeanConfig();
+        const bool canLean = (m_pose < 2) && !m_isSwimming && !m_isSkyDiving && !getUsedVehicle();
+        float rollAxis = canLean ? mappedInput(filtered, io::PIRoll) : 0.0f;
+        if (rollAxis > 1.0f) rollAxis = 1.0f;
+        else if (rollAxis < -1.0f) rollAxis = -1.0f;
+        const float targetLean = rollAxis * lean.maxAngle;
+        const float maxStep = lean.changeSpeed * lean.maxAngle * dt;
+        const float diff = targetLean - m_leanAngle;
+        if (std::fabs(diff) <= maxStep) m_leanAngle = targetLean;
+        else m_leanAngle += (diff > 0.0f ? maxStep : -maxStep);
+        const float lerpAlpha = std::min(1.0f, std::max(0.0f, lean.cameraLerpSpeed));
+        m_leanSmoothed += (m_leanAngle - m_leanSmoothed) * lerpAlpha;
+    }
+#endif
 
     updateCameraTransformation();
 

@@ -58,6 +58,58 @@ namespace {
 //  / 0x9A60B4. Identity matters independently of string contents.
 const char emptyString[] = "";
 const wchar_t emptyWideString[] = L"";
+
+struct Fh2ServerMessageSlot {
+    const char* text = emptyString;
+    float r = 1.0f;
+    float g = 1.0f;
+    float b = 1.0f;
+    float a = 1.0f;
+};
+
+struct Fh2HudState {
+    // Engine-driven values
+    bool switchTeamHover = false;
+    float team1TicketsBar = 1.0f;
+    float team2TicketsBar = 1.0f;
+    float friendlyTicketsBar = 1.0f;
+    float enemyTicketsBar = 1.0f;
+    int maxTeamTickets[3] = {0, 0, 0};
+    bool dynamicOobTimerShow = false;
+    float dynamicOobTimerValue = 0.0f;
+    float invertedVehicleTurretAngle = 0.0f;
+    float minimapAlpha = 0.8f;
+    bool minimapFullyOpen = false;
+
+    // Shared toggles / overlays (used by Bf2HudBuilder and hudItems.set*)
+    bool crosshairShow = true;
+    bool deviationIndShow = true;
+    bool ammoCountShow = true;
+    bool vehicleHudShow = true;
+    bool minimapShow = true;
+    bool canDeployWeapon = false;
+    bool uplinkPacketLoss = false;
+    bool downlinkPacketLoss = false;
+    float packetLossColorRed = 1.0f;
+    float packetLossColorGreen = 0.2f;
+    float packetLossColorBlue = 0.2f;
+    bool showRange = false;
+    const char* scopeRange = emptyString;
+    const char* scopeRangePrev = emptyString;
+    const char* scopeRangeNext = emptyString;
+    bool serverMessagesShow = false;
+    Fh2ServerMessageSlot serverMsgTop[3];
+    Fh2ServerMessageSlot serverMsgBottom[3];
+};
+
+Fh2HudState s_fh2;
+
+float clampUnit(float value)
+{
+    if (value < 0.0f) return 0.0f;
+    if (value > 1.0f) return 1.0f;
+    return value;
+}
 }
 // PE40FECC: reject aggregation, construct, query the requested interface, and
 // release on mismatch. The retail body has no post-allocation null guard.
@@ -145,6 +197,10 @@ void HudInformationLayer::activateHud()
 void HudInformationLayer::deactivateHud()
 {
     m_state.ShowIngameHud = false;
+    s_fh2.maxTeamTickets[1] = 0;
+    s_fh2.maxTeamTickets[2] = 0;
+    s_fh2.dynamicOobTimerShow = false;
+    s_fh2.dynamicOobTimerValue = 0.0f;
     if (hudManager->getVehicleInformation())
         hudManager->getVehicleInformation()->unknown10();
     if (hudManager->getAmmo())
@@ -572,12 +628,29 @@ void HudInformationLayer::updateLevelTime() // PE464870
 
 void HudInformationLayer::updateTickets() // PE4646B0
 {
-    updateString(&m_state.FriendlyTicketsString, formatString("%d",
-        static_cast<world::IScoreManager*>(world::scoreManager)->getTeamScore(m_state.PlayerTeam)->m_tickets).c_str());
-    updateString(&m_state.EnemyTicketsString, formatString("%d",
-        static_cast<world::IScoreManager*>(world::scoreManager)->getTeamScore((m_state.PlayerTeam != 2) + 1)->m_tickets).c_str());
-    m_state.field88 = static_cast<world::IScoreManager*>(world::scoreManager)->getTeamScore(m_state.PlayerTeam)->m_ticketBleed;
-    m_state.field90 = static_cast<world::IScoreManager*>(world::scoreManager)->getTeamScore((m_state.PlayerTeam != 2) + 1)->m_ticketBleed;
+    world::IScoreManager* const scores = static_cast<world::IScoreManager*>(world::scoreManager);
+    const int friendlyTickets = scores->getTeamScore(m_state.PlayerTeam)->m_tickets;
+    const int enemyTickets = scores->getTeamScore((m_state.PlayerTeam != 2) + 1)->m_tickets;
+    updateString(&m_state.FriendlyTicketsString, formatString("%d", friendlyTickets).c_str());
+    updateString(&m_state.EnemyTicketsString, formatString("%d", enemyTickets).c_str());
+    world::TeamScore* const ts1 = scores->getTeamScore(1);
+    world::TeamScore* const ts2 = scores->getTeamScore(2);
+    if (ts1 && ts2) {
+        const int t1 = ts1->m_tickets;
+        const int t2 = ts2->m_tickets;
+        if (t1 > s_fh2.maxTeamTickets[1]) s_fh2.maxTeamTickets[1] = t1;
+        if (t2 > s_fh2.maxTeamTickets[2]) s_fh2.maxTeamTickets[2] = t2;
+        s_fh2.team1TicketsBar = s_fh2.maxTeamTickets[1] > 0
+            ? clampUnit(static_cast<float>(t1) / static_cast<float>(s_fh2.maxTeamTickets[1]))
+            : 0.0f;
+        s_fh2.team2TicketsBar = s_fh2.maxTeamTickets[2] > 0
+            ? clampUnit(static_cast<float>(t2) / static_cast<float>(s_fh2.maxTeamTickets[2]))
+            : 0.0f;
+        s_fh2.friendlyTicketsBar = (m_state.PlayerTeam == 1) ? s_fh2.team1TicketsBar : s_fh2.team2TicketsBar;
+        s_fh2.enemyTicketsBar = (m_state.PlayerTeam == 1) ? s_fh2.team2TicketsBar : s_fh2.team1TicketsBar;
+    }
+    m_state.field88 = scores->getTeamScore(m_state.PlayerTeam)->m_ticketBleed;
+    m_state.field90 = scores->getTeamScore((m_state.PlayerTeam != 2) + 1)->m_ticketBleed;
     const int state = static_cast<world::IScoreManager*>(world::scoreManager)->getTeamScore(m_state.PlayerTeam)->m_ticketState;
     int remainder = state % 10;
     if (state < 0) remainder += 10; // Negative exact multiples also receive +10.
@@ -665,6 +738,10 @@ void HudInformationLayer::update(float dt)
         const int remaining = static_cast<int>(std::ceil(gameLogic->getTimeUntilRestartMap()));
         updateString(&m_state.RoundRestartString, formatString("%is to round restart", remaining).c_str());
     }
+    s_fh2.minimapAlpha = m_state.MenuMapAlpha;
+    s_fh2.minimapFullyOpen = m_state.MapFullSize;
+    if (float* const turretAngle = getFloatByName("VehicleTurretAngle"))
+        s_fh2.invertedVehicleTurretAngle = -(*turretAngle);
     m_blinkers->update(dt);
     if (player) {
         refreshColors();
@@ -754,8 +831,16 @@ void HudInformationLayer::update(float dt)
                     game->localRadioMessage(static_cast<TargetChannel>(2), message);
                 }
                 m_state.SpawnInfoShow = hudManager->getMode() != 12 && hudManager->getMode() != 11;
-            } else m_state.SpawnInfoShow = false;
+                s_fh2.dynamicOobTimerShow = m_state.SpawnInfoShow;
+                s_fh2.dynamicOobTimerValue = (permitted > 0.0f) ? clampUnit(remaining / permitted) : 0.0f;
+            } else {
+                m_state.SpawnInfoShow = false;
+                s_fh2.dynamicOobTimerShow = false;
+                s_fh2.dynamicOobTimerValue = 0.0f;
+            }
         } else {
+            s_fh2.dynamicOobTimerShow = false;
+            s_fh2.dynamicOobTimerValue = 0.0f;
             if (player->getSpawnGroup() < 1) {
                 if (hudManager->getKitSelection()
                     && (hudManager->getMode() == 1 || hudManager->getMode() == 18
@@ -1198,6 +1283,48 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     registerFloat("FriendlyTicketBleed", &m_state.FriendlyTicketBleed);
     registerFloat("EnemyTicketBleed", &m_state.EnemyTicketBleed);
     registerBool("ServerInfoSelected", &m_state.weaponFlags[30]);
+    static int s_hudOffsetLeft = 0;
+    static int s_hudOffsetRight = 0;
+    registerInt("HudOffsetLeft", &s_hudOffsetLeft);
+    registerInt("HudOffsetRight", &s_hudOffsetRight);
+    registerBool("FH2SwitchTeamHover", &s_fh2.switchTeamHover);
+    registerFloat("FH2Team1TicketsBar", &s_fh2.team1TicketsBar);
+    registerFloat("FH2Team2TicketsBar", &s_fh2.team2TicketsBar);
+    registerFloat("FH2FriendlyTicketsBar", &s_fh2.friendlyTicketsBar);
+    registerFloat("FH2EnemyTicketsBar", &s_fh2.enemyTicketsBar);
+    registerBool("FH2DynamicOobTimerShow", &s_fh2.dynamicOobTimerShow);
+    registerFloat("FH2DynamicOobTimerValue", &s_fh2.dynamicOobTimerValue);
+    registerFloat("FH2InvertedVehicleTurretAngle", &s_fh2.invertedVehicleTurretAngle);
+    registerFloat("FH2MinimapAlpha", &s_fh2.minimapAlpha);
+    registerBool("FH2MinimapFullyOpen", &s_fh2.minimapFullyOpen);
+    registerBool("FH2CrosshairShow", &s_fh2.crosshairShow);
+    registerBool("FH2DeviationIndShow", &s_fh2.deviationIndShow);
+    registerBool("FH2AmmoCountShow", &s_fh2.ammoCountShow);
+    registerBool("FH2VehicleHudShow", &s_fh2.vehicleHudShow);
+    registerBool("FH2MinimapShow", &s_fh2.minimapShow);
+    registerBool("FH2CanDeployWeapon", &s_fh2.canDeployWeapon);
+    registerBool("FH2UplinkPacketLoss", &s_fh2.uplinkPacketLoss);
+    registerBool("FH2DownlinkPacketLoss", &s_fh2.downlinkPacketLoss);
+    registerFloat("FH2PacketLossColorRed", &s_fh2.packetLossColorRed);
+    registerFloat("FH2PacketLossColorGreen", &s_fh2.packetLossColorGreen);
+    registerFloat("FH2PacketLossColorBlue", &s_fh2.packetLossColorBlue);
+    registerBool("FH2ShowRange", &s_fh2.showRange);
+    registerString("FH2ScopeRange", &s_fh2.scopeRange);
+    registerString("FH2ScopeRangePrev", &s_fh2.scopeRangePrev);
+    registerString("FH2ScopeRangeNext", &s_fh2.scopeRangeNext);
+    registerBool("FH2ServerMessagesShow", &s_fh2.serverMessagesShow);
+    for (int i = 0; i < 3; ++i) {
+        registerString(formatString("ServerMessageTop%iString", i), &s_fh2.serverMsgTop[i].text);
+        registerFloat(formatString("ServerMessageTop%iColorRed", i), &s_fh2.serverMsgTop[i].r);
+        registerFloat(formatString("ServerMessageTop%iColorGreen", i), &s_fh2.serverMsgTop[i].g);
+        registerFloat(formatString("ServerMessageTop%iColorBlue", i), &s_fh2.serverMsgTop[i].b);
+        registerFloat(formatString("ServerMessageTop%iColorAlpha", i), &s_fh2.serverMsgTop[i].a);
+        registerString(formatString("ServerMessageBottom%iString", i), &s_fh2.serverMsgBottom[i].text);
+        registerFloat(formatString("ServerMessageBottom%iColorRed", i), &s_fh2.serverMsgBottom[i].r);
+        registerFloat(formatString("ServerMessageBottom%iColorGreen", i), &s_fh2.serverMsgBottom[i].g);
+        registerFloat(formatString("ServerMessageBottom%iColorBlue", i), &s_fh2.serverMsgBottom[i].b);
+        registerFloat(formatString("ServerMessageBottom%iColorAlpha", i), &s_fh2.serverMsgBottom[i].a);
+    }
     m_blinkers = new hud::HudBlinkManager;
     hud::HudFloatBlinker* friendly = new hud::HudFloatBlinker(&m_state.field88,
         &m_state.FriendlyTicketBleed, true, 1.0f, true);

@@ -42,9 +42,10 @@ namespace {
 // rounding. Inclusive expiry uses ordered <=0; icon expiry uses ordered <0.
 bool subtractTimer(float& timer, float delta, bool inclusive)
 {
+    float* const timerPtr = &timer;
     bool expired;
     __asm {
-        mov ecx, timer
+        mov ecx, timerPtr
         fld dword ptr [ecx]
         fsub delta
         fst dword ptr [ecx]
@@ -66,9 +67,10 @@ bool subtractTimer(float& timer, float delta, bool inclusive)
 bool addDemoTimer(float& timer, float delta)
 {
     const float threshold = 10.0f;
+    float* const timerPtr = &timer;
     bool due;
     __asm {
-        mov ecx, timer
+        mov ecx, timerPtr
         fld delta
         fadd dword ptr [ecx]
         fst dword ptr [ecx]

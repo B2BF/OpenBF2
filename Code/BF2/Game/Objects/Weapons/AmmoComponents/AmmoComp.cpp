@@ -498,7 +498,7 @@ bool AmmoComp::needsReload() const { return getMag0Size() == 0; }
 // topping itself up forever.
 bool AmmoComp::canReload() const
 {
-    return m_magazines[0] != m_template->getMagSize() &&
+    return (m_template->getAlwaysAllowReload() || m_magazines[0] != m_template->getMagSize()) &&
            (m_magazines.size() > 1 || m_template->getNrOfMags() == -1);
 }
 
@@ -813,6 +813,7 @@ AmmoCompTemplate::AmmoCompTemplate()
     , m_reloadAmount(0)
     , m_toggleWhenNoAmmo(false)
     , m_reloadWithoutPlayer(true)         // the one bool that starts true
+    , m_alwaysAllowReload(false)
 {
     m_reloadTime = 2.0f;
     m_reloadTimeTimes30 = static_cast<int>(m_reloadTime * 30.0f);

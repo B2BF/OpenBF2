@@ -262,7 +262,7 @@ void BF2HudManager::handleGameLogicEvent(unsigned int id, EventNode*, void* data
             case 3: key = "HUD_HUD_REPLENISH_DRIVER"; break;
             case 4: key = "HUD_HUD_REPLENISH_REVIVE_SCORE"; break;
             case 5: key = "HUD_HUD_DESTROY_STRATEGIC"; break;
-            default: Debug(DEBUGTYPE_6, hudSource, 0x1564, "") << "Unknown Replenish-type " << subtype; return;
+            default: return; // Mods (e.g. FH2) send custom game-event subtypes like 102406
             }
         }
         const int team = local->getTeam();

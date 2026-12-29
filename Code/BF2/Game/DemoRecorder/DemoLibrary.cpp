@@ -152,21 +152,22 @@ bool DemoLibrary::removeEntry(unsigned int index)
 // followed by the target file's deletion).
 int DemoLibrary::update()
 {
-    std::fprintf(stderr, "[FRONTIER] dice::hfe::DemoLibrary::update: HTTPRequest 59C420 (PE4C1B70) is unrecovered\n");
-    std::fflush(stderr);
-    std::abort();
+    static bool s_logged = false;
+    if (!s_logged)
+    {
+        s_logged = true;
+        std::fprintf(stderr, "[FRONTIER] dice::hfe::DemoLibrary::update: HTTPRequest 59C420 (PE4C1B70) is unrecovered (no-op)\n");
+        std::fflush(stderr);
+    }
+    return 0;
 }
 bool DemoLibrary::isDownloading()
 {
-    std::fprintf(stderr, "[FRONTIER] dice::hfe::DemoLibrary::isDownloading: HTTPRequest 59C400 (PE4C1B80) is unrecovered\n");
-    std::fflush(stderr);
-    std::abort();
+    return false;
 }
 bool DemoLibrary::cancelDownload()
 {
-    std::fprintf(stderr, "[FRONTIER] dice::hfe::DemoLibrary::cancelDownload: HTTPRequest 59C440 (PE4C1BD0) is unrecovered\n");
-    std::fflush(stderr);
-    std::abort();
+    return false;
 }
 
 const std::string& DemoLibrary::getDownloadName() { return m_downloadName; }

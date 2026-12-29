@@ -356,6 +356,21 @@ void OldConsole::addToCommandHistory(const std::string& command)
 // An installed hook runs before parsing; output redirection is then separated from the command.
 // The dispatcher remains partial: some paths are [CHOSEN, not recovered]. Verify each binding's
 // field or method semantics before extending dispatch.
+namespace {
+struct ConsoleBranchState { bool executing; bool branchTaken; int skipNesting; };
+static std::vector<ConsoleBranchState> s_branch[10 + 1];
+static int s_remDepth[10 + 1];
+static int s_noExecDepth[10 + 1];
+
+void resetBranchStateForDepth(int depth)
+{
+    const int idx = (depth >= 0 && depth <= 10) ? depth : 0;
+    s_branch[idx].clear();
+    s_remDepth[idx] = 0;
+    s_noExecDepth[idx] = 0;
+}
+} // namespace
+
 int OldConsole::handleCommand(const std::string& cmd, std::string& result, AccessType access)
 {
     // read: the hook is consulted first, before anything is parsed.
@@ -392,14 +407,11 @@ int OldConsole::handleCommand(const std::string& cmd, std::string& result, Acces
     // Handles conditional branches and script execution. Skipped branches only process nesting keywords.
     // [CHOSEN interim] Branch state is stored by parser depth; move it into Level when its [UNRESOLVED] tail fields are identified.
     {
-        struct BranchState { bool executing; bool branchTaken; int skipNesting; };
-        static std::vector<BranchState> s_branch[10 + 1];
+        typedef ConsoleBranchState BranchState;
         std::vector<BranchState>& stack = s_branch[(m_depth >= 0 && m_depth <= 10) ? m_depth : 0];
 
         // Comment and no-execution blocks skip statements and support nested begin/end pairs.
         // [CHOSEN interim] Their counters are stored by parser depth until the Level fields are identified.
-        static int s_remDepth[10 + 1];
-        static int s_noExecDepth[10 + 1];
         const int levelIdx = (m_depth >= 0 && m_depth <= 10) ? m_depth : 0;
         int& remDepth    = s_remDepth[levelIdx];
         int& noExecDepth = s_noExecDepth[levelIdx];
@@ -1603,6 +1615,7 @@ bool OldConsole::run(const std::string& filePath,
 
         const int savedDepth = m_depth;
         incDepth();                            // a fresh Level: the script's variables are scoped
+        resetBranchStateForDepth(m_depth);
 
         const std::string savedScript     = m_currentScript;
         const int         savedScriptLine = m_currentScriptLine;
@@ -1670,7 +1683,10 @@ bool OldConsole::run(const std::string& filePath,
         // Deliberate robustness against malformed content, and it is why one bad .con cannot
         // permanently corrupt the console's nesting state.
         while (savedDepth < m_depth)
+        {
+            resetBranchStateForDepth(m_depth);
             decDepth();
+        }
 
         delete[] text;
     }

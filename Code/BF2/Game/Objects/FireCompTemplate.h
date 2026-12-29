@@ -49,6 +49,13 @@ public:
     // [INFERRED] accessor names for direct console fields; these add no virtual slots.
     int getRoundsPerMinute() const { return m_roundsPerMinute; }
     int getTimePerRound() const { return m_timePerRound; }
+    void setRoundsPerMinuteAlt(int rpm)
+    {
+        m_roundsPerMinuteAlt = rpm;
+        m_timePerRoundAlt = (rpm > 0) ? (1800 / rpm) : 0;
+    }
+    int getRoundsPerMinuteAlt() const { return m_roundsPerMinuteAlt; }
+    int getTimePerRoundAlt() const { return m_timePerRoundAlt; }
 
     void setFireStartDelay(const RandomDistribution& delay) { m_fireStartDelay = delay; }
     const RandomDistribution& getFireStartDelay() const { return m_fireStartDelay; }
@@ -119,6 +126,8 @@ protected:
     Math::Vec3          m_projectileStartRotation;
 
     int                 m_maxProjectilesInWorld;
+    int                 m_roundsPerMinuteAlt;
+    int                 m_timePerRoundAlt;
 };
 
 } // namespace world

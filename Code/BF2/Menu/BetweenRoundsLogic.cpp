@@ -269,16 +269,22 @@ void BetweenRoundsLogic::onMouseButtonDown()
     if (m_host->getBusy())                                                    // +0x2B8
         return;
     m_mouseDown = true;
+    if (m_player)
+        m_player->queueMouseState(m_mouseX, m_mouseY, 1);
     m_player->legacyModeOff();                                                // +0x74
 }
 void BetweenRoundsLogic::onMouseButtonUp()
 {
     m_mouseDown = false;
+    if (m_player)
+        m_player->queueMouseState(m_mouseX, m_mouseY, 0);
 }
 void BetweenRoundsLogic::onMouseDoubleClick()
 {
     if (m_host->getBusy())                                                    // +0x2B8
         return;
+    if (m_player)
+        m_player->queueMouseState(m_mouseX, m_mouseY, 2);
     m_player->legacyModeOn();                                                 // +0x78
 }
 

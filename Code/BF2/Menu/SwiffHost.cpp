@@ -33,6 +33,7 @@
 #include "../Game/Persistence/PlayerRankInfo.h"
 #include "../Game/Persistence/IPlayerStats.h"   // the stats object behind fetchPlayerStats
 #include "../Game/Main/BF2Engine.h"
+#include "../RendMisc/IRenderView.h"
 #include "../Game/Main/BF2Window.h"
 #include "../Game/Main/BF2ClientSeams.h"    // the ServerLogoManager / 0x9A4B10 seams
 #include "../Game/Utility/BuildNrUtil.h"   // PE 4322E0 / ELF 8149CF0; shared cached build stamp
@@ -1578,6 +1579,18 @@ void SwiffHost::setViewportSize(int width, int height)
 }
 void SwiffHost::getViewportSize(unsigned int* width, unsigned int* height)
 {
+    if (m_viewportWidth == 800 && m_viewportHeight == 600)
+    {
+        HWND hwnd = GetActiveWindow();
+        if (!hwnd)
+            hwnd = GetForegroundWindow();
+        RECT rc;
+        if (hwnd && GetClientRect(hwnd, &rc) && (rc.right - rc.left) > 0 && (rc.bottom - rc.top) > 0)
+        {
+            m_viewportWidth = rc.right - rc.left;
+            m_viewportHeight = rc.bottom - rc.top;
+        }
+    }
     *width = static_cast<unsigned int>(m_viewportWidth);
     *height = static_cast<unsigned int>(m_viewportHeight);
 }

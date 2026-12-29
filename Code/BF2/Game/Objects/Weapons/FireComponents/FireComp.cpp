@@ -81,6 +81,8 @@ FireCompTemplate::FireCompTemplate()
     , m_projectileStartPosition{0.0f, 0.0f, 0.0f}
     , m_projectileStartRotation{0.0f, 0.0f, 0.0f}
     , m_maxProjectilesInWorld(0)
+    , m_roundsPerMinuteAlt(0)
+    , m_timePerRoundAlt(0)
 {
     m_fireStartDelay.value = 0.0f;
 
@@ -453,7 +455,7 @@ bool FireComp::requestFire(bool released, bool)
     if (ignored != io::PINone && ignored == player->getCurrentFiringButton())
         return false;
 
-    if (m_fireRate == static_cast<FireRate>(2))
+    if (m_fireRate == static_cast<FireRate>(2) || m_fireRate == static_cast<FireRate>(3))
     {
         m_fireLaunchDelayPending = !released;
     }
@@ -485,7 +487,7 @@ void FireComp::fireComplete(unsigned int)
             m_signalFire = true;
         }
     }
-    else if (m_fireRate == static_cast<FireRate>(2)
+    else if ((m_fireRate == static_cast<FireRate>(2) || m_fireRate == static_cast<FireRate>(3))
              && m_fireButtonLastHeldAtTick
                     == static_cast<unsigned int>(WorldPref::getTickCount())
              && m_template->getIgnoreFireButton() != m_template->getFireInput())

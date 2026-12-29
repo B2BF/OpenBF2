@@ -49,7 +49,7 @@ class WaypointList;
 // [CHOSEN, not recovered] Match AISettingsInterfaces.h's forward declaration on Clang/GCC.
 enum BotLodLevel : int { BotLodFull = 0, BotLodMedium = 1, BotLodLight = 2 };
 #else
-enum BotLodLevel { BotLodFull = 0, BotLodMedium = 1, BotLodLight = 2 };  // [CHOSEN] - see BotManager
+enum BotLodLevel : int { BotLodFull = 0, BotLodMedium = 1, BotLodLight = 2 };  // [CHOSEN] - see BotManager
 #endif
 
 // Base interface used by the bot manager to schedule and query bots.

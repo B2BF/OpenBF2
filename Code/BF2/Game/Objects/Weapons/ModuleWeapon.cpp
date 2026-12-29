@@ -919,6 +919,31 @@ BF2_CONSOLE_FIELD(cannotFireGuiIndex,  int,   activeFireArm(), m_cannotFireGuiIn
 BF2_CONSOLE_FIELD(cannotFireTimer,     float, activeFireArm(), m_cannotFireTimer,     kWeaponConsoleTag)
 BF2_CONSOLE_FIELD(crosshairFireTime,   float, activeFireArm(), m_crosshairFireTime,   kWeaponConsoleTag)
 
+void fh2SetActiveZoomFactor(int index, float factor)
+{
+    if (DefaultZoomCompTemplate* const comp = activeDefaultZoomCompTemplate())
+        comp->setZoomFactor(index, factor);
+}
+
+void fh2SetActiveAlwaysAllowReload(bool allow)
+{
+    if (AmmoCompTemplate* const comp = activeAmmoCompTemplate())
+        comp->setAlwaysAllowReload(allow);
+}
+
+void fh2SetActiveRoundsPerMinuteAlt(int rpm)
+{
+    if (FireCompTemplate* const comp = activeFireCompTemplate())
+        comp->setRoundsPerMinuteAlt(rpm);
+}
+
+std::string fh2GetActiveFireArmName()
+{
+    if (GenericFireArmTemplate* const fa = activeFireArm())
+        return fa->getName();
+    return std::string();
+}
+
 } // namespace world
 } // namespace hfe
 } // namespace dice

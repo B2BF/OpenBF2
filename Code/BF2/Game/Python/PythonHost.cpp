@@ -2151,8 +2151,13 @@ bool PythonHost::initialize(bool minimal)
         extra = "'" + modDir + "/python' , ";            // omitted for a stock bf2 server
 
     const std::string script =
+#if PY_MAJOR_VERSION == 2 && PY_MINOR_VERSION >= 7
+        std::string("import sys\nsys.path = [ 'pylib2.7.12.zip', 'pylib-2.3.4.zip', '") + "python" + "' , "
+        + extra + "'mods/bf2/python' , 'admin', '/media/ator/Tera/OpenBF2_dev/python27/lib/python2.7/lib-dynload' ]";
+#else
         std::string("import sys\nsys.path = [ 'pylib-2.3.4.zip', '") + "python" + "' , "
         + extra + "'mods/bf2/python' , 'admin' ]";
+#endif
     PyRun_SimpleString(const_cast<char*>(script.c_str()));
 
     createHostModule();
@@ -2905,7 +2910,17 @@ std::string PythonHost::getExceptionText() const
 {
     std::ostringstream out;
     m_data->m_captureStream = &out;                          // +0x34
+    PyObject* origStderr = PySys_GetObject(const_cast<char*>("stderr"));
+    Py_XINCREF(origStderr);
+    PyObject* realStderr = PySys_GetObject(const_cast<char*>("__stderr__"));
+    if (realStderr)
+        PySys_SetObject(const_cast<char*>("stderr"), realStderr);
     PyErr_Print();
+    if (origStderr)
+    {
+        PySys_SetObject(const_cast<char*>("stderr"), origStderr);
+        Py_DECREF(origStderr);
+    }
     m_data->m_captureStream = 0;
     return out.str();
 }

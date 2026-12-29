@@ -31,6 +31,11 @@ public:
     virtual ~DefaultZoomCompTemplate();
 
     void addZoomFactor(float value);
+    void setZoomFactor(int index, float value)
+    {
+        if (index >= 0 && index < static_cast<int>(m_zoomFactors.size()))
+            m_zoomFactors[index] = value;
+    }
     void setZoomDelay(float value);
     void setChangeFovDelay(float value);
 

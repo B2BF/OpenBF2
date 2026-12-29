@@ -1,5 +1,6 @@
 // Client console module lifecycle. [INFERRED] Names and source placement.
 #include "ClientConsoleModules.h"
+#include "Fh2UtilsConsole.h"
 #include "HudConsoleBindings.h"
 #include "ProfileConsoleBindings.h"
 #include <new>
@@ -31,11 +32,13 @@ void HudConsoleModule::getSingletonList(std::vector<SingletonRegInfo>&) {} // ac
 bool HudConsoleModule::init()
 {
     mainConsoleObjects->registerConsoleObjects(hudConsoleObjects());
+    registerFh2UtilsConsoleObjects();
     return true;
 }
 // 75C936 unregisters that same list, then returns true.
 bool HudConsoleModule::close()
 {
+    unregisterFh2UtilsConsoleObjects();
     mainConsoleObjects->unregisterConsoleObjects(hudConsoleObjects());
     return true;
 }

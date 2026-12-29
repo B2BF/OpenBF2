@@ -375,6 +375,8 @@ void MemeTexture::setTexture(const char* name, const char* prefix, int flags)
 
     m_name = name;
 
+    if (!prefix)
+        prefix = "";
     vc71::string full(prefix);          // the shipped ctor(PBD) - a null prefix would crash there too
     full += name;
 
