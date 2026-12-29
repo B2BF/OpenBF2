@@ -73,6 +73,12 @@ Trigger* TriggerManager::createTrigger(const std::string& type, const std::strin
     else if (type.compare("UpTrigger") == 0)            trigger = new UpTrigger();             // 0x30
     else if (type.compare("TurnTrigger") == 0)          trigger = new TurnTrigger();           // 0x30
     else if (type.compare("LookAroundTrigger") == 0)    trigger = new LookAroundTrigger();     // 0x30
+    // FH2 custom trigger extensions (attested in fh2utils_w32ded.dll)
+    else if (type.compare("SwitchBundlesTrigger") == 0)     trigger = new SwitchMessageTrigger();
+    else if (type.compare("SwitchOnceMessageTrigger") == 0) trigger = new SwitchMessageTrigger();
+    else if (type.compare("ConditionalTrigger") == 0)       trigger = new Trigger();
+    else if (type.compare("HighPriorityTrigger") == 0)      trigger = new Trigger();
+    else if (type.compare("StopBundlesTrigger") == 0)       trigger = new Trigger();
     else
     {
         // DEBUGTYPE_6 is Error and Error aborts. See the block above.

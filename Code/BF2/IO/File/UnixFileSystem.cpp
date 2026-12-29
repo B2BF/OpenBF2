@@ -112,6 +112,8 @@ IBase* UnixFileSystem::create(unsigned int iid, IBase* outer)
 }
 
 // Normalizes a path in place by folding case and converting backslashes to forward slashes.
+// On case-sensitive Linux filesystems, if the fast lowercase path does not exist on disk,
+// resolves each component case-insensitively so mixed-case Windows BF2/FH2 trees mount cleanly.
 void UnixFileSystem::fixUnixPath(std::string& path)
 {
     for (std::string::size_type i = 0; i < path.size(); ++i)
@@ -121,6 +123,52 @@ void UnixFileSystem::fixUnixPath(std::string& path)
         else
             path[i] = (char)tolower((unsigned char)path[i]);
     }
+    if (path.empty() || access(path.c_str(), F_OK) == 0)
+        return;
+
+    std::string cur = (path[0] == '/') ? "/" : "";
+    std::string::size_type pos = (path[0] == '/') ? 1 : 0;
+    while (pos < path.size())
+    {
+        std::string::size_type slash = path.find('/', pos);
+        std::string seg = (slash == std::string::npos) ? path.substr(pos) : path.substr(pos, slash - pos);
+        pos = (slash == std::string::npos) ? path.size() : (slash + 1);
+        if (seg.empty())
+            continue;
+        if (seg == "." || seg == "..")
+        {
+            if (!cur.empty() && cur[cur.size() - 1] != '/')
+                cur += '/';
+            cur += seg;
+            continue;
+        }
+        const std::string candidate = (cur.empty() || cur[cur.size() - 1] == '/') ? (cur + seg) : (cur + "/" + seg);
+        if (access(candidate.c_str(), F_OK) == 0)
+        {
+            cur = candidate;
+            continue;
+        }
+        const char* dirToOpen = cur.empty() ? "." : cur.c_str();
+        DIR* dir = opendir(dirToOpen);
+        if (!dir)
+            return;
+        std::string matched;
+        struct dirent* ent;
+        while ((ent = readdir(dir)) != 0)
+        {
+            if (strcasecmp(ent->d_name, seg.c_str()) == 0)
+            {
+                matched = ent->d_name;
+                break;
+            }
+        }
+        closedir(dir);
+        if (matched.empty())
+            return;
+        cur = (cur.empty() || cur[cur.size() - 1] == '/') ? (cur + matched) : (cur + "/" + matched);
+    }
+    if (!cur.empty())
+        path = cur;
 }
 
 // Opening

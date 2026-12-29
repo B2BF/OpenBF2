@@ -518,11 +518,16 @@ endfunction()
 # The embedded CPython's headers: Include/ plus the platform pyconfig.h directory. Windows uses the
 # vendored PC/pyconfig.h; Linux uses the configure-generated pyconfig.h vendored under
 # External/python-embedded/linux/ (a chosen path - see that directory's README).
+set(BF2_PYTHON27_DIR "" CACHE PATH "Optional external Python 2.7 install prefix (for FH2/mods using Python 2.5+ syntax)")
 if(BF2_BUILD_LINUX)
-    set(BF2_PYTHON_INCLUDE_DIRS
-        "${BF2_EXTERNAL_ROOT}/python-embedded/linux"
-        "${BF2_EXTERNAL_ROOT}/python-embedded/py-src-2.3.4/Include"
-    )
+    if(BF2_PYTHON27_DIR)
+        set(BF2_PYTHON_INCLUDE_DIRS "${BF2_PYTHON27_DIR}/include/python2.7")
+    else()
+        set(BF2_PYTHON_INCLUDE_DIRS
+            "${BF2_EXTERNAL_ROOT}/python-embedded/linux"
+            "${BF2_EXTERNAL_ROOT}/python-embedded/py-src-2.3.4/Include"
+        )
+    endif()
 else()
     set(BF2_PYTHON_INCLUDE_DIRS
         "${BF2_EXTERNAL_ROOT}/python-embedded/py-src-2.3.4/Include"
@@ -882,14 +887,21 @@ endif()
 set(BF2_DEDICATED_OUTPUT_DIR "${BF2_DEDICATED_DEFAULT_OUTPUT_DIR}" CACHE PATH
     "Where ${BF2_DEDICATED_OUTPUT_NAME}.exe is written (never the retail game directory)")
 if(BF2_BUILD_LINUX)
-    # libdice_py.so - the embedded CPython 2.3.4 as a shared library, built beside `bf2`.
-    set(BF2_DICE_PY_OUTPUT_DIR "${BF2_DEDICATED_OUTPUT_DIR}")
-    if(EXISTS "${BF2_EXTERNAL_ROOT}/python-embedded/linux/CMakeLists.txt")
-        add_subdirectory("${BF2_EXTERNAL_ROOT}/python-embedded/linux" "${CMAKE_BINARY_DIR}/dice_py")
+    if(BF2_PYTHON27_DIR)
+        add_library(dice_py SHARED IMPORTED)
+        set_target_properties(dice_py PROPERTIES
+            IMPORTED_LOCATION "${BF2_PYTHON27_DIR}/lib/libpython2.7.so"
+        )
     else()
-        message(WARNING
-            "External/python-embedded/linux/CMakeLists.txt is missing: the dice_py target is not "
-            "defined and `bf2` cannot link. See docs/building.md.")
+        # libdice_py.so - the embedded CPython 2.3.4 as a shared library, built beside `bf2`.
+        set(BF2_DICE_PY_OUTPUT_DIR "${BF2_DEDICATED_OUTPUT_DIR}")
+        if(EXISTS "${BF2_EXTERNAL_ROOT}/python-embedded/linux/CMakeLists.txt")
+            add_subdirectory("${BF2_EXTERNAL_ROOT}/python-embedded/linux" "${CMAKE_BINARY_DIR}/dice_py")
+        else()
+            message(WARNING
+                "External/python-embedded/linux/CMakeLists.txt is missing: the dice_py target is not "
+                "defined and `bf2` cannot link. See docs/building.md.")
+        endif()
     endif()
 else()
     set(BF2_DICE_PY_LIB "${BF2_DICE_PY_DEFAULT_DIR}/dice_py.lib" CACHE FILEPATH
@@ -1396,7 +1408,7 @@ endif()
 #
 # Rebuild and stage plugins on every client build. Their scripts do not emit full include
 # dependencies, so a glob over plugin sources would miss changes in shared engine headers.
-if(TRUE)
+if(CMAKE_HOST_WIN32)
     # ⚠ EACH SCRIPT IS NAMED BY ITS FULL NATIVE PATH, not bare beside WORKING_DIRECTORY. cmd.exe
     # finds a bare script name only by searching the current directory, and that search is OFF
     # wherever NoDefaultCurrentDirectoryInExePath is set. That is inherited per-process, not a
@@ -1481,7 +1493,9 @@ add_custom_target(bf2_client_plugins
 # edge is unconditional on purpose - see the note above the plugin targets. Do not put it back
 # behind a switch; a staged DLL older than its sources is indistinguishable from a real bug at the
 # point where it hurts, which is a live debugging session.
-add_dependencies(bf2_client_plugins bf2_textureatlas_native bf2_renddx9_native bf2_swiffplayer_native bf2_bf2audio_native)
+if(CMAKE_HOST_WIN32)
+    add_dependencies(bf2_client_plugins bf2_textureatlas_native bf2_renddx9_native bf2_swiffplayer_native bf2_bf2audio_native)
+endif()
 add_dependencies(bf2_client bf2_client_plugins)
 # System imports present in the retail BF2.exe.
 target_link_libraries(bf2_client PRIVATE

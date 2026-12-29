@@ -405,6 +405,8 @@ IArchive* FileManager::mountArchive(const std::string& archiveName,
             break;
     }
     if (!arc)
+        arc = openArchive(resolved, 0, true);
+    if (!arc)
         return 0;
 
     // Configure and index
@@ -909,13 +911,13 @@ int FileManager::findFiles(const std::string& pattern, bool recursive,
     // A vector of pointers to the map's archive vectors, not a flat list - see the signature note
     // in FileManager.h. Each entry aliases one mount point's vector inside m_archives, so the loop
     // below is nested: outer over mount points, inner over that mount point's archives.
+    const std::string stripped = stripModPath(path);
     std::vector<std::vector<IArchive*>*> matching;
-    findAllMatchingArchives(pattern, matching);
+    findAllMatchingArchives(stripped, matching);
 
     // Case-insensitive de-duplication set, 3011 buckets, discarded at the end.
     Hash<std::string, bool, StringHashNoCaseHashFunc> seen(3011);
 
-    const std::string stripped = stripModPath(path);
     std::list<FileInfo> scratch;
 
     // 1. every matching archive, IFileSystem::findFiles (+0x34)

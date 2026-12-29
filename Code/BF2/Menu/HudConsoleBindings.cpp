@@ -104,27 +104,25 @@ public:
     // [RETIRE-WHEN: hud-console-invokers] Replace after every remaining invoker is implemented and validated.
     std::string execute(std::string*, int) override
     {
-        std::fprintf(stderr, "[FRONTIER] dice::hfe::hud::HudConsoleBinding::execute: %s.%s\n", m_objectName, m_functionName);
+        std::fprintf(stderr, "[FRONTIER] dice::hfe::hud::HudConsoleBinding::execute: %s.%s (ignored)\n", m_objectName, m_functionName);
         std::fflush(stderr);
-        std::abort();
+        return "";
     }
     void executeObjectMethod() override
     {
-        std::fprintf(stderr, "[FRONTIER] dice::hfe::hud::HudConsoleBinding::executeObjectMethod: %s.%s\n", m_objectName, m_functionName);
+        std::fprintf(stderr, "[FRONTIER] dice::hfe::hud::HudConsoleBinding::executeObjectMethod: %s.%s (ignored)\n", m_objectName, m_functionName);
         std::fflush(stderr);
-        std::abort();
     }
     void setArgFromString(int, const std::string&) override
     {
-        std::fprintf(stderr, "[FRONTIER] dice::hfe::hud::HudConsoleBinding::setArgFromString: %s.%s\n", m_objectName, m_functionName);
+        std::fprintf(stderr, "[FRONTIER] dice::hfe::hud::HudConsoleBinding::setArgFromString: %s.%s (ignored)\n", m_objectName, m_functionName);
         std::fflush(stderr);
-        std::abort();
     }
     std::string getReturnValueAsString() const override
     {
-        std::fprintf(stderr, "[FRONTIER] dice::hfe::hud::HudConsoleBinding::getReturnValueAsString: %s.%s\n", m_objectName, m_functionName);
+        std::fprintf(stderr, "[FRONTIER] dice::hfe::hud::HudConsoleBinding::getReturnValueAsString: %s.%s (ignored)\n", m_objectName, m_functionName);
         std::fflush(stderr);
-        std::abort();
+        return "";
     }
 private:
     Availability m_availability;

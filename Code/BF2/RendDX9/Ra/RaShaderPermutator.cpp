@@ -843,7 +843,7 @@ bool MetaFx::generate()
     void* errors   = 0;
 
     const long hr = createEffectCompiler(
-        m_source, m_sourceSize,
+        m_source, (m_source && m_sourceSize > 0) ? (m_sourceSize - 1) : 0,
         m_macros.empty() ? 0 : &m_macros[0],
         0,
         ::dice::hfe::dx9rend::shaderManagerEffectFlags(g_shaderManager),
@@ -904,6 +904,13 @@ bool MetaFx::generate()
     modifiers.name = "GenerateShaderModifiers";
     readStringArrays(compiler, modifiers, vc71::string(""));
 
+    ::renddx9abi::logf("[DIAG] MetaFx::generate(%s): srcSize=%u structs=%u lits=%u perms=%u mods=%u",
+                       m_name.c_str(), m_sourceSize,
+                       static_cast<unsigned int>(m_structs.size()),
+                       static_cast<unsigned int>(m_literalNames.size()),
+                       static_cast<unsigned int>(permutations.values.size()),
+                       static_cast<unsigned int>(modifiers.values.size()));
+
     // Without a setting, build every permutation immediately.
     const bool deferred =
         ::dice::hfe::dx9rend::readBoolSetting("GSDeferredShaderPermutation", false);
@@ -947,6 +954,77 @@ bool MetaFx::generate()
 // Appends common string-array values and per-literal annotations to element.
 // Annotation lookup uses the element name even when the literal parameter lookup is null.
 
+static void parseMfxStringList(const char* begin, const char* end,
+                               const char* varName, MetaFxStringArray& out,
+                               bool skipAngleBlocks)
+{
+    if (!begin || !end || !varName)
+        return;
+    const size_t nameLen = ::strlen(varName);
+    int angleDepth = 0;
+    const char* p = begin;
+    while (p < end)
+    {
+        if (p + 1 < end && p[0] == '/' && p[1] == '/')
+        {
+            while (p < end && *p != '\n') ++p;
+            continue;
+        }
+        if (p + 1 < end && p[0] == '/' && p[1] == '*')
+        {
+            p += 2;
+            while (p + 1 < end && !(p[0] == '*' && p[1] == '/')) ++p;
+            p += 2;
+            continue;
+        }
+        if (*p == '<') { ++angleDepth; ++p; continue; }
+        if (*p == '>') { if (angleDepth > 0) --angleDepth; ++p; continue; }
+        if (skipAngleBlocks && angleDepth > 0) { ++p; continue; }
+
+        if (static_cast<size_t>(end - p) >= nameLen &&
+            ::memcmp(p, varName, nameLen) == 0 &&
+            (p == begin || (!::isalnum((unsigned char)p[-1]) && p[-1] != '_')))
+        {
+            const char* q = p + nameLen;
+            while (q < end && (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n')) ++q;
+            if (q + 1 < end && q[0] == '[' && q[1] == ']')
+            {
+                q += 2;
+                while (q < end && (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n')) ++q;
+                if (q < end && *q == '=')
+                {
+                    ++q;
+                    while (q < end && *q != '{') ++q;
+                    if (q < end && *q == '{')
+                    {
+                        ++q;
+                        while (q < end && *q != '}')
+                        {
+                            if (q + 1 < end && q[0] == '/' && q[1] == '/')
+                            {
+                                while (q < end && *q != '\n') ++q;
+                                continue;
+                            }
+                            if (*q == '"')
+                            {
+                                ++q;
+                                const char* s = q;
+                                while (q < end && *q != '"' && *q != '\n') ++q;
+                                out.push_back(vc71::string(s, static_cast<unsigned int>(q - s)));
+                                if (q < end && *q == '"') ++q;
+                                continue;
+                            }
+                            ++q;
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+        ++p;
+    }
+}
+
 void MetaFx::readStringArrays(void* fx, MetaFxStruct& element, const vc71::string& suffix)
 {
     vc71::string lookup(element.name);
@@ -965,25 +1043,67 @@ void MetaFx::readStringArrays(void* fx, MetaFxStruct& element, const vc71::strin
             }
         }
     }
+    else if (m_source && m_sourceSize > 0)
+    {
+        parseMfxStringList(m_source, m_source + m_sourceSize, lookup.c_str(), element.values, true);
+    }
 
     for (MetaFxStringArray::const_iterator it = m_literalNames.begin();
          it != m_literalNames.end(); ++it)
     {
         void* const parameter  = fxGetParameterByName(fx, 0, it->c_str());
-        void* const annotation =
-            ::renddx9abi::d3dxSlot<FxGetAnnotationByNameFn>(fx, 0x4C)(fx, parameter,
-                                                                      element.name.c_str());
-        if (!annotation)
-            continue;
-
-        unsigned int elements = 0;
-        if (!fxGetElementCount(fx, annotation, elements))
-            continue;
-
-        for (unsigned int j = 0; j < elements; ++j)
+        void* const annotation = parameter
+            ? ::renddx9abi::d3dxSlot<FxGetAnnotationByNameFn>(fx, 0x4C)(fx, parameter,
+                                                                      element.name.c_str())
+            : 0;
+        if (annotation)
         {
-            const char* const text = fxGetElementString(fx, annotation, j);
-            element.annotations[*it].push_back(vc71::string(text ? text : ""));
+            unsigned int elements = 0;
+            if (!fxGetElementCount(fx, annotation, elements))
+                continue;
+
+            for (unsigned int j = 0; j < elements; ++j)
+            {
+                const char* const text = fxGetElementString(fx, annotation, j);
+                element.annotations[*it].push_back(vc71::string(text ? text : ""));
+            }
+        }
+        else if (m_source && m_sourceSize > 0)
+        {
+            const char* const srcEnd = m_source + m_sourceSize;
+            const size_t litLen = it->size();
+            const char* p = m_source;
+            while (p < srcEnd)
+            {
+                if (p + 1 < srcEnd && p[0] == '/' && p[1] == '/')
+                {
+                    while (p < srcEnd && *p != '\n') ++p;
+                    continue;
+                }
+                if (static_cast<size_t>(srcEnd - p) >= litLen &&
+                    ::memcmp(p, it->c_str(), litLen) == 0 &&
+                    (p == m_source || (!::isalnum((unsigned char)p[-1]) && p[-1] != '_')) &&
+                    (p + litLen == srcEnd || (!::isalnum((unsigned char)p[litLen]) && p[litLen] != '_')))
+                {
+                    const char* q = p + litLen;
+                    while (q < srcEnd && *q != '<' && *q != ';') ++q;
+                    if (q < srcEnd && *q == '<')
+                    {
+                        const char* blkStart = q + 1;
+                        const char* blkEnd = blkStart;
+                        int d = 1;
+                        while (blkEnd < srcEnd && d > 0)
+                        {
+                            if (*blkEnd == '<') ++d;
+                            else if (*blkEnd == '>') --d;
+                            ++blkEnd;
+                        }
+                        parseMfxStringList(blkStart, blkEnd, element.name.c_str(), element.annotations[*it], false);
+                        break;
+                    }
+                }
+                ++p;
+            }
         }
     }
 }

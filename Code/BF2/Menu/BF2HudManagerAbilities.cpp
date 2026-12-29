@@ -34,9 +34,10 @@ bool hasAbilityPosition(const Vec2& position)
 {
     const float sentinel = -4000.0f;
     const float epsilon = FLT_EPSILON;
+    const Vec2* const posPtr = &position;
     bool valid;
     __asm {
-        mov ecx, position
+        mov ecx, posPtr
         fld dword ptr [ecx+4]
         fsub sentinel
         fabs
@@ -57,6 +58,11 @@ bool hasAbilityPosition(const Vec2& position)
 void beginSupplyCooldown(double now, const float& duration, float& remaining,
                          bool& reloading, float& deadline)
 {
+#ifdef __clang__
+    remaining = duration;
+    reloading = true;
+    deadline = static_cast<float>(now + duration);
+#else
     __asm {
         fld now
         mov eax, duration
@@ -69,11 +75,17 @@ void beginSupplyCooldown(double now, const float& duration, float& remaining,
         mov ecx, deadline
         fstp dword ptr [ecx]
     }
+#endif
 }
 
 void beginVehicleCooldown(double now, const float& duration, float& remaining,
                           float& deadline, bool& reloading)
 {
+#ifdef __clang__
+    remaining = duration;
+    deadline = static_cast<float>(now + duration);
+    reloading = true;
+#else
     __asm {
         fld now
         mov eax, duration
@@ -86,6 +98,7 @@ void beginVehicleCooldown(double now, const float& duration, float& remaining,
         mov ecx, reloading
         mov byte ptr [ecx], 1
     }
+#endif
 }
 }
 

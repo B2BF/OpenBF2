@@ -3751,6 +3751,32 @@ namespace gameswf
 		}
 
 		/*sprite_instance*/
+		void	run_init_actions_up_to(int frame)
+		{
+			if (m_init_actions_executed.size() == 0)
+			{
+				return;
+			}
+			const int	max_f = iclamp(frame, 0, m_init_actions_executed.size() - 1);
+			for (int init_f = 0; init_f <= max_f; ++init_f)
+			{
+				if (m_init_actions_executed[init_f] == false)
+				{
+					const array<execute_tag*>*	init_actions = m_def->get_init_actions(init_f);
+					if (init_actions && init_actions->size() > 0)
+					{
+						for (int i = 0; i < init_actions->size(); i++)
+						{
+							execute_tag*	e = (*init_actions)[i];
+							e->execute(this);
+						}
+						do_actions();
+					}
+					m_init_actions_executed[init_f] = true;
+				}
+			}
+		}
+
 		void	execute_frame_tags(int frame, bool state_only = false)
 		// Execute the tags associated with the specified frame.
 		// frame is 0-based
@@ -3761,36 +3787,9 @@ namespace gameswf
 			assert(frame >= 0);
 			assert(frame < m_def->get_frame_count());
 
-			// Execute this frame's init actions, if necessary.
-			if (m_init_actions_executed[frame] == false)
-			{
-				const array<execute_tag*>*	init_actions = m_def->get_init_actions(frame);
-				if (init_actions && init_actions->size() > 0)
-				{
-					// Need to execute these actions.
-					for (int i= 0; i < init_actions->size(); i++)
-					{
-						execute_tag*	e = (*init_actions)[i];
-						e->execute(this);
-					}
-
-					// [DICE-MOD SwiffPlayer: run them NOW. A DoInitAction is loaded as a plain
-					// do_action, whose execute() only QUEUES its buffer for do_actions() - so stock
-					// 2006 ran every "init" action after this frame's placements, in the same batch
-					// as the frame script. Flash runs init actions before the frame's other tags,
-					// and the shipped load path (sub_10081870) executes the pending init actions
-					// before execute_frame_tags(0). mainMenu.swf depends on it: frame 0 places its
-					// components first and carries the 52 class definitions + 18
-					// Object.registerClass calls as DoInitAction tags after them, so on stock order
-					// every component was instanced before its class existed (retail 2026-09-02:
-					// "can't find method loadImg/setValue" ahead of the registerClass calls).]
-					do_actions();
-
-					// Mark this frame done, so we never execute these init actions
-					// again.
-					m_init_actions_executed[frame] = true;
-				}
-			}
+			// Execute init actions for frames 0..frame if not yet executed (jumping over frames
+			// like frame 9/19 via +playerName would otherwise skip DoInitAction registerClass tags).
+			run_init_actions_up_to(frame);
 
 			const array<execute_tag*>&	playlist = m_def->get_playlist(frame);
 			for (int i = 0; i < playlist.size(); i++)
@@ -4122,6 +4121,11 @@ namespace gameswf
 					queued.push_back(list);
 				}
 			}
+
+			// Run any DoInitAction tags up through the target frame BEFORE placing
+			// new sprites so Object.registerClass bindings are in place when
+			// PlaceObject2 triggers on_event_load -> bind_class_prototype.
+			run_init_actions_up_to(target_frame_number);
 
 			// Remove what the target does not keep.
 			for (hash<int, bool>::iterator it = present.begin(); it != present.end(); ++it)
@@ -5237,26 +5241,10 @@ namespace gameswf
 		// is triggered.
 		{
 			execute_frame_tags(0);
-			// [DICE-MOD SwiffPlayer #53] The shipped on_event_load (sub_10081870, sprite vtable
-			// slot 51, called by display_list::add_display_object right after the insert) runs
-			// the pending init actions, executes frame 0's tags (sub_10081B10 - the placements
-			// happen now) and then FREES the action list at +224: the frame-0 DoAction buffers
-			// that execute_frame_tags just queued are dropped. The script runs when the sprite's
-			// first advance (0x10081CF0: next_frame 0, `first_frame_initialized` false) executes
-			// frame 0 again and drains the queue - and that advance comes AFTER the placing
-			// parent's own frame script, because the shipped pass advances its display list
-			// (sub_100A82A0) after its execute_frame_tags / do_actions. Stock 2006 drained the
-			// queue right here, so a child's frame-0 script ran BEFORE the parent's frame script
-			// of the same frame. mainMenu.swf's JOIN INTERNET page depends on the shipped order:
-			// the page's frame script defines getIsBrowsed / setIsBrowsed and the refresh modal
-			// placed on that frame calls them from its own frame-0 script; on the stock order
-			// they were "can't find method", the modal's setIsBrowsed was lost, and the modal
-			// started a SECOND browse when its script ran again (the owner's "server list loads
-			// twice", 2026-09-14). [CHOSEN, not recovered]: the shipped re-executes frame 0's
-			// PLACEMENTS too on that first advance (replacing the instances made here); this port
-			// keeps the instances and re-runs only the DoAction tags - see advance_pass.
-			m_action_list.clear();
-			m_first_frame_actions_pending = true;
+			// Execute frame-0 DoAction tags immediately so parent frame scripts on the same
+			// frame can call methods defined in newly-placed child sprites (e.g. flush, reloadImage).
+			do_actions();
+			m_first_frame_actions_pending = false;
 			// [DICE-MOD SwiffPlayer #27: after the frame-0 tags, before onLoad - prototype, the
 			// construct handlers (component parameters), the class constructor, initialize, load.]
 			bind_class_prototype();
