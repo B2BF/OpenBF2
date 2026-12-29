@@ -270,6 +270,10 @@ private:
     friend class PoseTrigger;
     friend class MessageTrigger;
     friend class SwitchMessageTrigger;
+    friend class SwitchOnceMessageTrigger;
+    friend class ConditionalTrigger;
+    friend class SwitchBundlesTrigger;
+    friend class StopBundlesTrigger;
     friend class MovementTrigger;
     friend class ForwardTrigger;
     friend class SideTrigger;

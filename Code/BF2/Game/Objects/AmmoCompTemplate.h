@@ -57,6 +57,8 @@ public:
     void  setToggleWhenNoAmmo(bool value)      { m_toggleWhenNoAmmo = value; }
     bool  getReloadWithoutPlayer() const       { return m_reloadWithoutPlayer; }
     void  setReloadWithoutPlayer(bool value)   { m_reloadWithoutPlayer = value; }
+    bool  getAlwaysAllowReload() const         { return m_alwaysAllowReload; }
+    void  setAlwaysAllowReload(bool value)     { m_alwaysAllowReload = value; }
     const std::string& getMagLinkWeapon() const { return m_magLinkWeapon; }
     void  setMagLinkWeapon(const std::string& value) { m_magLinkWeapon = value; }
 
@@ -95,6 +97,7 @@ protected:
     /* 67 */ bool  _byte43;                           // [UNRESOLVED]
 
     /* 68 */ std::string m_magLinkWeapon;
+    bool  m_alwaysAllowReload;
 };
 
 } // namespace world

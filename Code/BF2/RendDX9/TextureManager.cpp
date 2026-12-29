@@ -468,19 +468,23 @@ void TextureManager::findTexturePath(vc71::string& out, const vc71::string& name
 {
     out = "";
 
-    vc71::string base(name);
+    const char* raw = name.c_str();
+    while (*raw == '/' || *raw == '\\')
+        ++raw;
+    vc71::string cleanName(raw);
+    vc71::string base(cleanName);
 
     vc71::string ext;
-    pathGetExtension(ext, name);
+    pathGetExtension(ext, cleanName);
     if (!ext.empty())
     {
-        if (fileManagerExists(name))
+        if (fileManagerExists(cleanName))
         {
-            out = name;
+            out = cleanName;
             return;
         }
         vc71::string stripped;
-        pathStripExtension(stripped, name);
+        pathStripExtension(stripped, cleanName);
         base = stripped;
     }
 

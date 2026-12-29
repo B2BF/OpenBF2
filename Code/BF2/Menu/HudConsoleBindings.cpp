@@ -129,6 +129,33 @@ private:
 };
 
 namespace {
+float s_spottedAngle = 0.0f;
+
+class HudSpottedAngleBinding final : public HudConsoleBinding {
+public:
+    using HudConsoleBinding::HudConsoleBinding;
+    std::string execute(std::string* arguments, int count) override
+    {
+        if (count == 1 && arguments)
+            s_spottedAngle = static_cast<float>(std::atof(arguments[0].c_str()));
+        return std::string();
+    }
+    void executeObjectMethod() override
+    {
+        if (m_argCount != 1 || !m_args[0]) return;
+        s_spottedAngle = *reinterpret_cast<float*>(m_args[0]);
+    }
+    void setArgFromString(int index, const std::string& value) override
+    {
+        if (index != 1) return;
+        static float parsed = 0.0f;
+        std::istringstream input(value);
+        input >> parsed;
+        m_args[0] = reinterpret_cast<std::string*>(&parsed);
+    }
+    std::string getReturnValueAsString() const override { return std::string(); }
+};
+
 // [CHOSEN, not recovered] Shared string-command template. Each specialization owns its conversion and result storage.
 template<bool (BF2HudManager::*Method)(std::string)>
 class HudStringBinding final : public HudConsoleBinding {
@@ -2032,7 +2059,7 @@ static HudIntPairBinding<&BF2HudManager::setCommMousePos> binding12("setCommMous
 static HudIntPairBinding<&BF2HudManager::setSpottedMenuSize> binding13("setSpottedMenuSize", 0, 2, 2, "bool", true, Availability::Manager, {"int", "int"}); // 75D8A5 table927380
 static HudIntPairBinding<&BF2HudManager::setSpottedMenuPos> binding14("setSpottedMenuPos", 0, 2, 2, "bool", true, Availability::Manager, {"int", "int"}); // 75D9F2 table927418
 static HudIntPairBinding<&BF2HudManager::setSpottedMousePos> binding15("setSpottedMousePos", 0, 2, 2, "bool", true, Availability::Manager, {"int", "int"}); // 75DB3F table9274B0
-static HudConsoleBinding binding16("setSpottedAngle", 0, 1, 1, "void", false, Availability::Manager, {"float"}); // 75DC8C table927548
+static HudSpottedAngleBinding binding16("setSpottedAngle", 0, 1, 1, "void", false, Availability::Manager, {"float"}); // 75DC8C table927548
 static HudBoolVoidBinding<&BF2HudManager::toggleSayAll> binding17("enableSayAllChatBox", 0, 1, 1, "void", false, Availability::Manager, {"bool"}); // 75DD71 table9275E0; executor 75DE2F -> +B0 7B3360, converter 75DDE2 (bool A10D7C)
 static HudBoolVoidBinding<&BF2HudManager::toggleSayTeam> binding18("enableSayTeamChatBox", 0, 1, 1, "void", false, Availability::Manager, {"bool"}); // 75DE5D table927678; executor 75DF1B -> +B4 7B33F0, converter 75DECE (bool A10D7D)
 static HudBoolVoidBinding<&BF2HudManager::toggleSaySquad> binding19("enableSaySquadChatBox", 0, 1, 1, "void", false, Availability::Manager, {"bool"}); // 75DF49 table927718; executor 75E007 -> +B8 7B3480, converter 75DFBA (bool A10D7E)

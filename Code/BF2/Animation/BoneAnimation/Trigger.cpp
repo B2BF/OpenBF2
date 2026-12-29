@@ -662,5 +662,129 @@ void MovementTrigger::makeScript(hfe::io::IStream* stream)
     stream->write(text.c_str(), static_cast<unsigned int>(text.size()));
 }
 
+// FH2 custom animation triggers.
+
+std::string SwitchOnceMessageTrigger::getTypeName() const
+{
+    return std::string("SwitchOnceMessageTrigger");
+}
+
+bool SwitchOnceMessageTrigger::update(AnimationSystem& system)
+{
+    const int now  = system.m_triggerMessages & m_message;
+    const int last = system.m_lastTriggerMessages & m_message;
+    if (now != last && !m_children.empty())
+    {
+        if (now != 0)
+            return m_children[0]->update(system);
+        if (m_children.size() >= 2)
+            return m_children[1]->update(system);
+    }
+    return true;
+}
+
+std::string HighPriorityTrigger::getTypeName() const
+{
+    return std::string("HighPriorityTrigger");
+}
+
+void HighPriorityTrigger::applyAnimations(AnimationSystem& system)
+{
+    for (std::vector<Bundle*>::iterator it = m_bundles.begin(); it != m_bundles.end(); ++it)
+        system.playBundle(this, *it, 10000, 1.0f, 1.0f);
+}
+
+std::string ConditionalTrigger::getTypeName() const
+{
+    return std::string("ConditionalTrigger");
+}
+
+bool ConditionalTrigger::update(AnimationSystem& system)
+{
+    bool anyPlaying = false;
+    for (std::vector<Bundle*>::iterator b = m_bundles.begin(); b != m_bundles.end() && !anyPlaying; ++b)
+    {
+        for (std::list<BundlePlayer*>::iterator p = system.m_players.begin(); p != system.m_players.end(); ++p)
+        {
+            BundlePlayer* const player = *p;
+            if (player && player->m_bundle == *b && player->m_isPlaying && !player->isFadingOut())
+            {
+                anyPlaying = true;
+                break;
+            }
+        }
+    }
+    if (!anyPlaying)
+    {
+        for (std::vector<Trigger*>::iterator it = m_children.begin(); it != m_children.end(); ++it)
+        {
+            if (!(*it)->update(system))
+                return false;
+        }
+    }
+    return true;
+}
+
+std::string SwitchBundlesTrigger::getTypeName() const
+{
+    return std::string("SwitchBundlesTrigger");
+}
+
+bool SwitchBundlesTrigger::update(AnimationSystem& system)
+{
+    if (m_bundles.size() >= 2)
+    {
+        BundlePlayer* found = 0;
+        for (std::list<BundlePlayer*>::iterator p = system.m_players.begin(); p != system.m_players.end(); ++p)
+        {
+            BundlePlayer* const player = *p;
+            if (player && player->m_bundle == m_bundles[0] && player->m_isPlaying)
+            {
+                found = player;
+                break;
+            }
+        }
+        if (found)
+        {
+            const float savedTime = found->m_time;
+            const int savedPrio = found->m_prio;
+            found->setIsPlaying(false);
+            BundlePlayer* const next = system.playBundle(this, m_bundles[1], savedPrio, -1.0f, 1.0f);
+            if (next)
+                next->m_time = savedTime;
+        }
+    }
+    for (std::vector<Trigger*>::iterator it = m_children.begin(); it != m_children.end(); ++it)
+    {
+        if (!(*it)->update(system))
+            return false;
+    }
+    return true;
+}
+
+std::string StopBundlesTrigger::getTypeName() const
+{
+    return std::string("StopBundlesTrigger");
+}
+
+bool StopBundlesTrigger::update(AnimationSystem& system)
+{
+    for (std::vector<Bundle*>::iterator b = m_bundles.begin(); b != m_bundles.end(); ++b)
+    {
+        for (std::list<BundlePlayer*>::iterator p = system.m_players.begin(); p != system.m_players.end(); ++p)
+        {
+            BundlePlayer* const player = *p;
+            if (player && player->m_bundle == *b && player->m_isPlaying)
+                player->setIsPlaying(false);
+        }
+    }
+    for (std::vector<Trigger*>::iterator it = m_children.begin(); it != m_children.end(); ++it)
+    {
+        if (!(*it)->update(system))
+            return false;
+    }
+    return true;
+}
+
 } // namespace anim
 } // namespace dice

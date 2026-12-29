@@ -552,6 +552,7 @@ bool BfListBoxData::moveRow(int from, int to)
 int BfListBoxData::getColumnRightEdge(int index)
 {
     const int right = m_node->m_border ? m_node->m_right : 0; // no node guard
+    if (!m_node) return 0;
     const int total = truncateListWidth(std::floor(m_node->m_width)) - right;
     int result = total;
     if (m_activeColumn) {
@@ -578,8 +579,10 @@ int BfListBoxData::getColumnRightEdge(int index)
 }
 int BfListBoxData::getAvailableWidth(int alignment)
 {
+    if (!m_node) return 0;
     const int left = m_node->m_border ? m_node->m_left : 0;
     const int right = m_node->m_border ? m_node->m_right : 0;
+    if (!m_node) return 0;
     const int total = truncateListWidth(std::floor(m_node->m_width)) - right;
     if (!m_activeColumn) return total - left;
 
@@ -593,6 +596,7 @@ int BfListBoxData::getAvailableWidth(int alignment)
 }
 int BfListBoxData::getAvailableWidth(int index, int alignment)
 {
+    if (!m_node) return 0;
     const int left = m_node->m_border ? m_node->m_left : 0;
     const int right = m_node->m_border ? m_node->m_right : 0;
     const int total = truncateListWidth(std::floor(m_node->m_width) - right);
@@ -600,7 +604,7 @@ int BfListBoxData::getAvailableWidth(int index, int alignment)
         ListBoxColumn* column = m_columns[index];
         if (column) {
             int start = column->width;
-            if (alignment > 0 && alignment <= 2 && (!m_field022 || !m_activeColumn->field019)) {
+            if (alignment > 0 && alignment <= 2 && (!m_field022 || !m_activeColumn || !m_activeColumn->field019)) {
                 if (m_node->m_border) {
                     const int border = m_node->m_left;
                     return getColumnRightEdge(column->index + 1) - border;
@@ -664,6 +668,7 @@ bool BfListBoxData::insertWideCell(int index, int row, std::wstring text,
 }
 int BfListBoxData::measureText(System* system, std::wstring text, int column, int row, int* fontMode)
 {
+    if (!m_node || !system) return static_cast<int>(text.size());
     int characters[256];
     std::string narrow;
     std::wstring wide;

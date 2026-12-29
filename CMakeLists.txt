@@ -201,6 +201,7 @@ set(bf2_client_only_sources
     "${BF2_ROOT}/Menu/BF2HudManagerHudEvents.cpp"
     "${BF2_ROOT}/Menu/BF2HudManagerFrontiers.cpp"
     "${BF2_ROOT}/Menu/ClientConsoleModules.cpp"
+    "${BF2_ROOT}/Menu/Fh2UtilsConsole.cpp"
     "${BF2_ROOT}/Menu/HudConsoleBindings.cpp"
     "${BF2_ROOT}/Menu/ProfileConsoleBindings.cpp"
     "${BF2_ROOT}/Menu/ClientUiFrontiers.cpp"
@@ -529,10 +530,14 @@ if(BF2_BUILD_LINUX)
         )
     endif()
 else()
-    set(BF2_PYTHON_INCLUDE_DIRS
-        "${BF2_EXTERNAL_ROOT}/python-embedded/py-src-2.3.4/Include"
-        "${BF2_EXTERNAL_ROOT}/python-embedded/py-src-2.3.4/PC"
-    )
+    if(BF2_PYTHON27_DIR)
+        set(BF2_PYTHON_INCLUDE_DIRS "${BF2_PYTHON27_DIR}/include/python2.7")
+    else()
+        set(BF2_PYTHON_INCLUDE_DIRS
+            "${BF2_EXTERNAL_ROOT}/python-embedded/py-src-2.3.4/Include"
+            "${BF2_EXTERNAL_ROOT}/python-embedded/py-src-2.3.4/PC"
+        )
+    endif()
 endif()
 
 # The Linux port's system dependencies. ncurses is the retail dependency (the ELF imports initscr,
@@ -904,10 +909,17 @@ if(BF2_BUILD_LINUX)
         endif()
     endif()
 else()
-    set(BF2_DICE_PY_LIB "${BF2_DICE_PY_DEFAULT_DIR}/dice_py.lib" CACHE FILEPATH
-        "Architecture-matched dice_py import library")
-    set(BF2_DICE_PY_DLL "${BF2_DICE_PY_DEFAULT_DIR}/dice_py.dll" CACHE FILEPATH
-        "Architecture-matched dice_py runtime DLL")
+    if(BF2_PYTHON27_DIR)
+        set(BF2_DICE_PY_LIB "${BF2_PYTHON27_DIR}/lib/python27.lib" CACHE FILEPATH
+            "Architecture-matched Python 2.7 import library" FORCE)
+        set(BF2_DICE_PY_DLL "${BF2_PYTHON27_DIR}/bin/python27.dll" CACHE FILEPATH
+            "Architecture-matched Python 2.7 runtime DLL" FORCE)
+    else()
+        set(BF2_DICE_PY_LIB "${BF2_DICE_PY_DEFAULT_DIR}/dice_py.lib" CACHE FILEPATH
+            "Architecture-matched dice_py import library")
+        set(BF2_DICE_PY_DLL "${BF2_DICE_PY_DEFAULT_DIR}/dice_py.dll" CACHE FILEPATH
+            "Architecture-matched dice_py runtime DLL")
+    endif()
 endif()
 
 add_executable("${BF2_DEDICATED_TARGET}"
@@ -1340,10 +1352,11 @@ else()
 endif()
 
 if(EXISTS "${BF2_DICE_PY_DLL}")
+    get_filename_component(BF2_DICE_PY_DLL_NAME "${BF2_DICE_PY_DLL}" NAME)
     add_custom_command(TARGET bf2_client POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${BF2_DICE_PY_DLL}" "${BF2_CLIENT_OUTPUT_DIR}/dice_py.dll"
-        COMMENT "Staging dice_py.dll beside the diagnostic BF2.exe"
+                "${BF2_DICE_PY_DLL}" "${BF2_CLIENT_OUTPUT_DIR}/${BF2_DICE_PY_DLL_NAME}"
+        COMMENT "Staging ${BF2_DICE_PY_DLL_NAME} beside the diagnostic BF2.exe"
         VERBATIM
     )
 endif()

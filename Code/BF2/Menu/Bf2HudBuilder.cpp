@@ -47,11 +47,59 @@
 #include "../External/BFMeme/System.h"
 #include "../External/BFMeme/Node.h"
 #include "../External/BFMeme/TypeDescriptor.h"
+#include <cstdio>
+#include <cstdlib>
+#include <map>
 #include <new>
 namespace dice { namespace hfe { namespace hud {
 namespace {
 const char* const builderSource =
     "C:\\dice\\Projects\\BF2Branches\\Patch_1_50\\Code\\BF2\\Menu\\Bf2HudBuilder.cpp";
+
+bool* stubHudBool(HudInformationLayer*, const std::string& name)
+{
+    static std::map<std::string, bool*> s_stubs;
+    const auto it = s_stubs.find(name);
+    if (it != s_stubs.end()) return it->second;
+    const bool def = (name.find("CrosshairShow") != std::string::npos
+                      || name.find("MinimapShow") != std::string::npos
+                      || name.find("AmmoCountShow") != std::string::npos
+                      || name.find("VehicleHudShow") != std::string::npos);
+    bool* slot = new bool(def);
+    s_stubs[name] = slot;
+    return slot;
+}
+
+int* stubHudInt(HudInformationLayer*, const std::string& name)
+{
+    static std::map<std::string, int*> s_stubs;
+    const auto it = s_stubs.find(name);
+    if (it != s_stubs.end()) return it->second;
+    int* slot = new int(0);
+    s_stubs[name] = slot;
+    return slot;
+}
+
+float* stubHudFloat(HudInformationLayer*, const std::string& name)
+{
+    static std::map<std::string, float*> s_stubs;
+    const auto it = s_stubs.find(name);
+    if (it != s_stubs.end()) return it->second;
+    const float def = (name.find("Alpha") != std::string::npos) ? 1.0f : 0.0f;
+    float* slot = new float(def);
+    s_stubs[name] = slot;
+    return slot;
+}
+
+const char** stubHudString(HudInformationLayer*, const std::string& name)
+{
+    static std::map<std::string, const char**> s_stubs;
+    const auto it = s_stubs.find(name);
+    if (it != s_stubs.end()) return it->second;
+    const char** slot = new const char*("");
+    s_stubs[name] = slot;
+    return slot;
+}
 
 // PE794F10 (Node) /794ED0 (Object). Source helper spelling [INFERRED].
 // The requested descriptor precedes the object's virtual getType. Do not use
@@ -217,8 +265,11 @@ bool Bf2HudBuilder::setPictureNodeVariableTexture(std::string variable)
 {
     meme::Bf2PictureNode* picture = builderCast<meme::Bf2PictureNode>(m_field014);
     if (picture) {
-        const char** binding = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-            ->getStringByName(std::string(variable.c_str()));
+        HudInformationLayer* const layer =
+            static_cast<HudInformationLayer*>(g_hudInformationLayer);
+        const std::string key(variable.c_str());
+        const char** binding = layer->getStringByName(key);
+        if (!binding) binding = stubHudString(layer, key);
         if (binding) return picture->setTextureNameBindingForHud(binding);
     }
     Debug(DebugTypeError, builderSource, 1132, "")
@@ -231,8 +282,11 @@ bool Bf2HudBuilder::setPictureNodeRotateVariable(std::string variable)
 {
     meme::Bf2PictureNode* picture = builderCast<meme::Bf2PictureNode>(m_field014);
     if (picture) {
-        float* binding = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-            ->getFloatByName(std::string(variable.c_str()));
+        HudInformationLayer* const layer =
+            static_cast<HudInformationLayer*>(g_hudInformationLayer);
+        const std::string key(variable.c_str());
+        float* binding = layer->getFloatByName(key);
+        if (!binding) binding = stubHudFloat(layer, key);
         if (binding) return picture->setRotationBindingForHud(binding);
     }
     Debug(DebugTypeError, builderSource, 1180, "")
@@ -330,8 +384,11 @@ bool Bf2HudBuilder::setBarNodeVariableTexture(int index, std::string variable)
     if (m_system && variable != "") {
         meme::Bf2BarNode* bar = builderCast<meme::Bf2BarNode>(m_field014);
         if (bar) {
-            const char** binding = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-                ->getStringByName(std::string(variable.c_str()));
+            HudInformationLayer* const layer =
+                static_cast<HudInformationLayer*>(g_hudInformationLayer);
+            const std::string key(variable.c_str());
+            const char** binding = layer->getStringByName(key);
+            if (!binding) binding = stubHudString(layer, key);
             if (binding) return bar->setIndexedTextureBindingForHud(index, binding);
         }
     }
@@ -377,8 +434,11 @@ bool Bf2HudBuilder::setBarNodeValueVariable(std::string variable)
 {
     meme::Bf2BarNode* bar = builderCast<meme::Bf2BarNode>(m_field014);
     if (bar) {
-        float* binding = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-            ->getFloatByName(std::string(variable.c_str()));
+        HudInformationLayer* const layer =
+            static_cast<HudInformationLayer*>(g_hudInformationLayer);
+        const std::string key(variable.c_str());
+        float* binding = layer->getFloatByName(key);
+        if (!binding) binding = stubHudFloat(layer, key);
         if (binding) return bar->setValueBindingForHud(binding);
     }
     Debug(DebugTypeError, builderSource, 1655, "")
@@ -473,8 +533,11 @@ bool Bf2HudBuilder::setCompassNodeTextureSize(int width, int height)
 // lookup uses formatted C text, whereas allocation concatenates the full name.
 bool Bf2HudBuilder::setNodeShowVariable(std::string name)
 {
-    bool* value = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-        ->getBoolByName(std::string(name.c_str()));
+    HudInformationLayer* const layer =
+        static_cast<HudInformationLayer*>(g_hudInformationLayer);
+    const std::string key(name.c_str());
+    bool* value = layer->getBoolByName(key);
+    if (!value) value = stubHudBool(layer, key);
     if (value && m_system) {
         meme::Object* existing = m_system->findNamedObject(
             formatString("%sCullNode", m_field050.c_str()).c_str());
@@ -507,13 +570,16 @@ bool Bf2HudBuilder::setNodeLogicShowVariable(std::string operation, std::string 
 {
     meme::Data* operand = nullptr;
     meme::Node* node = nullptr;
+    HudInformationLayer* const layer =
+        static_cast<HudInformationLayer*>(g_hudInformationLayer);
+    const std::string key(variable.c_str());
     if (!m_system) goto failed;
     node = findNode(m_field050);
     if (!node) goto failed;
 
     if (operation == "EQUAL") {
-        int* const number = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-            ->getIntByName(std::string(variable.c_str()));
+        int* number = layer->getIntByName(key);
+        if (!number) number = stubHudInt(layer, key);
         if (number) {
             meme::IntData* const constant = allocateIntConstant(value);
             meme::IntRefData* const reference = allocateIntReference(number);
@@ -522,8 +588,7 @@ bool Bf2HudBuilder::setNodeLogicShowVariable(std::string operation, std::string 
             operand = equal;
         }
     } else if (operation == "OR") {
-        int* const number = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-            ->getIntByName(std::string(variable.c_str()));
+        int* const number = layer->getIntByName(key);
         if (number) {
             meme::Bf2CullNode* const cull = builderCast<meme::Bf2CullNode>(
                 m_system->findNamedObject(
@@ -541,8 +606,8 @@ bool Bf2HudBuilder::setNodeLogicShowVariable(std::string operation, std::string 
                 }
             }
         } else {
-            bool* const flag = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-                ->getBoolByName(std::string(variable.c_str()));
+            bool* flag = layer->getBoolByName(key);
+            if (!flag) flag = stubHudBool(layer, key);
             if (flag) {
                 meme::BoolRefData* const reference = allocateBoolReference(flag);
                 meme::OrData* const disjunction = allocateLogicalOperand<meme::OrData>();
@@ -567,29 +632,26 @@ bool Bf2HudBuilder::setNodeLogicShowVariable(std::string operation, std::string 
             }
         }
     } else if (operation == "NOT") {
-        bool* const flag = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-            ->getBoolByName(std::string(variable.c_str()));
+        bool* flag = layer->getBoolByName(key);
+        int* const number = flag ? nullptr : layer->getIntByName(key);
+        if (!flag && !number) flag = stubHudBool(layer, key);
         if (flag) {
             meme::BoolRefData* const reference = allocateBoolReference(flag);
             meme::NotData* const negation = allocateLogicalOperand<meme::NotData>();
             negation->setData(reference, nullptr);
             operand = negation;
-        } else {
-            int* const number = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-                ->getIntByName(std::string(variable.c_str()));
-            if (number) {
-                meme::IntData* const constant = allocateIntConstant(value);
-                meme::IntRefData* const reference = allocateIntReference(number);
-                meme::EqualData* const equal = allocateLogicalOperand<meme::EqualData>();
-                equal->setData(constant, reference);
-                meme::NotData* const negation = allocateLogicalOperand<meme::NotData>();
-                negation->setData(equal, nullptr);
-                operand = negation;
-            }
+        } else if (number) {
+            meme::IntData* const constant = allocateIntConstant(value);
+            meme::IntRefData* const reference = allocateIntReference(number);
+            meme::EqualData* const equal = allocateLogicalOperand<meme::EqualData>();
+            equal->setData(constant, reference);
+            meme::NotData* const negation = allocateLogicalOperand<meme::NotData>();
+            negation->setData(equal, nullptr);
+            operand = negation;
         }
     } else if (operation == "AND") {
-        bool* const flag = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-            ->getBoolByName(std::string(variable.c_str()));
+        bool* flag = layer->getBoolByName(key);
+        if (!flag) flag = stubHudBool(layer, key);
         if (flag) {
             meme::BoolRefData* const reference = allocateBoolReference(flag);
             meme::AndData* const conjunction = allocateLogicalOperand<meme::AndData>();
@@ -764,22 +826,28 @@ bool Bf2HudBuilder::setTextNodeStringVariable(std::string variable)
 {
     meme::Bf2TextNode* node = builderCast<meme::Bf2TextNode>(m_field014);
     if (node) {
-        const char** narrow = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-            ->getStringByName(std::string(variable.c_str()));
+        HudInformationLayer* const layer =
+            static_cast<HudInformationLayer*>(g_hudInformationLayer);
+        const std::string key(variable.c_str());
+        const char** narrow = layer->getStringByName(key);
         if (narrow) {
             void* allocation = ::operator new(sizeof(meme::StringRefData));
             meme::Data* data = allocation
                 ? new(allocation) meme::StringRefData(narrow, "") : nullptr;
             return node->setStringDataForHud(data);
         }
-        const wchar_t** wide = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-            ->getWideStringByName(std::string(variable.c_str()));
+        const wchar_t** wide = layer->getWideStringByName(key);
         if (wide) {
             void* allocation = ::operator new(sizeof(meme::WstringRefData));
             meme::Data* data = allocation
                 ? new(allocation) meme::WstringRefData(wide, "") : nullptr;
             return node->setStringDataForHud(data);
         }
+        narrow = stubHudString(layer, key);
+        void* allocation = ::operator new(sizeof(meme::StringRefData));
+        meme::Data* data = allocation
+            ? new(allocation) meme::StringRefData(narrow, "") : nullptr;
+        return node->setStringDataForHud(data);
     }
     Debug(DebugTypeError, builderSource, 1352, "")
         << "Failed setting variable (" << variable << ") on node: " << m_field018;
@@ -967,8 +1035,11 @@ bool Bf2HudBuilder::setNodeAlphaVariable(std::string variable)
             meme::Bf2ColorEffect* effect =
                 builderCast<meme::Bf2ColorEffect>(carrier->getEffectForHud());
             if (effect) {
-                float* binding = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-                    ->getFloatByName(std::string(variable.c_str()));
+                HudInformationLayer* const layer =
+                    static_cast<HudInformationLayer*>(g_hudInformationLayer);
+                const std::string key(variable.c_str());
+                float* binding = layer->getFloatByName(key);
+                if (!binding) binding = stubHudFloat(layer, key);
                 if (binding) return effect->setAlphaBinding(binding);
             }
         }
@@ -994,12 +1065,15 @@ bool Bf2HudBuilder::setNodeRGBVariables(std::string red, std::string green, std:
             meme::Bf2ColorEffect* effect =
                 builderCast<meme::Bf2ColorEffect>(carrier->getEffectForHud());
             if (effect) {
-                float* redBinding = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-                    ->getFloatByName(std::string(red.c_str()));
-                float* greenBinding = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-                    ->getFloatByName(std::string(green.c_str()));
-                float* blueBinding = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-                    ->getFloatByName(std::string(blue.c_str()));
+                HudInformationLayer* const layer =
+                    static_cast<HudInformationLayer*>(g_hudInformationLayer);
+                const std::string rKey(red.c_str()), gKey(green.c_str()), bKey(blue.c_str());
+                float* redBinding = layer->getFloatByName(rKey);
+                if (!redBinding) redBinding = stubHudFloat(layer, rKey);
+                float* greenBinding = layer->getFloatByName(gKey);
+                if (!greenBinding) greenBinding = stubHudFloat(layer, gKey);
+                float* blueBinding = layer->getFloatByName(bKey);
+                if (!blueBinding) blueBinding = stubHudFloat(layer, bKey);
                 if (redBinding && greenBinding && blueBinding)
                     return effect->setRgbBindings(redBinding, greenBinding, blueBinding);
             }
@@ -1017,8 +1091,11 @@ bool Bf2HudBuilder::setNodePosVariable(int index, std::string variable)
     if (object) {
         meme::Bf2TransformNode* node = builderCast<meme::Bf2TransformNode>(object);
         if (node) {
-            int* binding = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-                ->getIntByName(std::string(variable.c_str()));
+            HudInformationLayer* const layer =
+                static_cast<HudInformationLayer*>(g_hudInformationLayer);
+            const std::string key(variable.c_str());
+            int* binding = layer->getIntByName(key);
+            if (!binding) binding = stubHudInt(layer, key);
             if (binding) return node->setPositionBindingForHud(index, binding);
         }
     }
@@ -1286,8 +1363,11 @@ bool Bf2HudBuilder::setOccupiedNodePosVariable(int index, std::string variable)
         meme::BfOccupiedVehicleNode* node =
             builderCast<meme::BfOccupiedVehicleNode>(m_field014);
         if (node) {
-            int* binding = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-                ->getIntByName(std::string(variable.c_str()));
+            HudInformationLayer* const layer =
+                static_cast<HudInformationLayer*>(g_hudInformationLayer);
+            const std::string key(variable.c_str());
+            int* binding = layer->getIntByName(key);
+            if (!binding) binding = stubHudInt(layer, key);
             if (binding) return node->setPositionBindingForHud(index, binding);
         }
     }
@@ -2147,7 +2227,9 @@ bool Bf2HudBuilder::setTranformListNodePosVariable(int index, std::string variab
     if (node) {
         HudInformationLayer* const layer =
             static_cast<HudInformationLayer*>(g_hudInformationLayer);
-        int* const binding = layer->getIntByName(std::string(variable));
+        const std::string key(variable);
+        int* binding = layer->getIntByName(key);
+        if (!binding) binding = stubHudInt(layer, key);
         if (binding) return node->setPositionBindingForHud(index, binding);
     }
     Debug(DebugTypeError, builderSource, 713, "")
@@ -2196,8 +2278,11 @@ bool Bf2HudBuilder::setSliderNodeData(std::string variable)
 {
     meme::Bf2FixedSliderNode* node = builderCast<meme::Bf2FixedSliderNode>(m_field014);
     if (node) {
-        float* const value = static_cast<HudInformationLayer*>(g_hudInformationLayer)
-            ->getFloatByName(std::string(variable.c_str()));
+        HudInformationLayer* const layer =
+            static_cast<HudInformationLayer*>(g_hudInformationLayer);
+        const std::string key(variable.c_str());
+        float* value = layer->getFloatByName(key);
+        if (!value) value = stubHudFloat(layer, key);
         if (value) {
             void* allocation = ::operator new(sizeof(meme::FloatRefData));
             meme::FloatRefData* const data = allocation
