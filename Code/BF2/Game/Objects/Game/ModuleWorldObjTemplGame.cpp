@@ -600,6 +600,12 @@ struct GameTemplateConsoleAccess
     {
         playerControlObject()->m_targetObjectTypesToWatch.insert(type);
     }
+    // Seat numbering dispatches through the template's virtual pcoId, pcoFlags and pcoPosId slots.
+    static int getPcoId() { return playerControlObject()->getPcoId(); }
+    static void setPcoId(int value) { playerControlObject()->setPcoId(value); }
+    static int getPcoFlags() { return static_cast<int>(playerControlObject()->getPcoFlags()); }
+    static void setPcoFlags(int value) { playerControlObject()->setPcoFlags(value); }
+    static void addPcoPosId(int value) { playerControlObject()->addPcoPosId(value); }
     // Seat name and rotation limits dispatch through the template's own accessors, matching retail's
     // virtual seat-component set/get pair (dedicated PE executors 0x4B27B0 / 0x4B34A0 / 0x4B3670).
     static std::string getSeatParent() { return playerControlObject()->getSeatParent(); }
@@ -1024,6 +1030,20 @@ BF2_CONSOLE_PROPERTY_FN(boundingRadiusModifierWhenOccupied, float,
                         kObjTemplGameConsoleTag)
 BF2_CONSOLE_METHOD_1_ACTIVE(addTargetObjectTypeToWatch,
                             GameTemplateConsoleAccess::addTargetObjectTypeToWatch,
+                            getActiveTemplate(CID_PlayerControlObjectTemplate) != 0,
+                            int, kObjTemplGameConsoleTag)
+
+// Authored seat ids: F1..F8 select pcoId 0..7, and addPcoPosId lists the seats a position may
+// switch to. Unset ids are numbered by postInitPcoId.
+BF2_CONSOLE_PROPERTY_FN(pcoId, int,
+                        getActiveTemplate(CID_PlayerControlObjectTemplate) != 0,
+                        GameTemplateConsoleAccess::getPcoId(),
+                        GameTemplateConsoleAccess::setPcoId, kObjTemplGameConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(pcoFlags, int,
+                        getActiveTemplate(CID_PlayerControlObjectTemplate) != 0,
+                        GameTemplateConsoleAccess::getPcoFlags(),
+                        GameTemplateConsoleAccess::setPcoFlags, kObjTemplGameConsoleTag)
+BF2_CONSOLE_METHOD_1_ACTIVE(addPcoPosId, GameTemplateConsoleAccess::addPcoPosId,
                             getActiveTemplate(CID_PlayerControlObjectTemplate) != 0,
                             int, kObjTemplGameConsoleTag)
 BF2_CONSOLE_PROPERTY_FN(seatParent, std::string,
